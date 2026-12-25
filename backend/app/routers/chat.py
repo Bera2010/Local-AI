@@ -94,7 +94,7 @@ def clear_history(ctx: AuthContext = Depends(require_session)):
 @router.post("")
 def send_message(payload: ChatSendRequest, ctx: AuthContext = Depends(require_session)):
     settings = get_settings()
-    safe, why = check_prompt_safety(payload.message)
+    safe, why = check_prompt_safety(payload.message, max_length=4000)
     if not safe:
         return api_error(422, "SAFETY_POLICY_VIOLATION", why or "Message rejected.")
 

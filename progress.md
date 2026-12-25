@@ -70,6 +70,10 @@ Authoritative doc: [`docs/final_stack_decisions.md`](docs/final_stack_decisions.
 
 - [x] **Real ComfyUI + Qwen-Image 2.1 Turbo tested end-to-end by user** (first image generated successfully on RTX 5070).
 - [x] **Strata `Qwen4-35B-A3B UD-IQ4_XS` live & verified** on `127.0.0.1:8190` (`strata-q4-lite 0.1.94` CUDA 13, `16384` ctx, `INT8 KV`, `MTP on`, `lazy_load: true`, `idle_unload_s: 600`; live `/v1/chat/completions` responded `OK` in `1.23s`). `INFERENCE_BACKEND=comfyui` and `ENABLE_CHAT_PHASE15=true` set in local `.env`.
+- [x] **Min/max input & 16K context boundary tests PASSED live** (also fixed `safety.py` 2000-char cap that was blocking 2001–4000 char chat messages):
+  - Chat `""`/`"   "`/`4001` chars → `422`; `1` char → `200`; `4000` chars → `200` (`2.37s`).
+  - Image prompt/width/height/steps/upload min/max → all `422` out-of-range, `200` at bounds.
+  - Strata `16,384` ctx: `23` tok (`1.05s`), `12,030` tok (`4.06s`, `56°C`, `10.0/12.2 GiB` VRAM, `8.92 GiB` RAM free), `22,023` tok → clean `400` with no crash.
 - [x] Chat UX updated: **Enter to send**, **Shift+Enter for newline** (`ChatView.tsx`, commit `9e1c8ed`).
 
 ## 4. Not Yet Done / Next Steps

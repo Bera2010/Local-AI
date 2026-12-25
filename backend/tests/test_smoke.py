@@ -302,3 +302,32 @@ def test_phase2_edit_upload_gate(studio, monkeypatch: pytest.MonkeyPatch):
     assert r_on.json()["task_type"] == "img2img"
     assert r_on.json()["model_id"] == "qwen_image_2_1_turbo_edit"
     get_settings.cache_clear()
+
+
+def test_input_min_max_boundaries(studio):
+    app, _settings = studio
+    client = TestClient(app)
+    csrf = _login_user(client)
+    hdr = {"X-CSRF-Token": csrf}
+
+    # Chat boundaries (1..4000 chars)
+    assert client.post("/api/chat", json={"message": ""}, headers=hdr).status_code == 422
+    assert client.post("/api/chat", json={"message": "   "}, headers=hdr).status_code == 422
+    assert client.post("/api/chat", json={"message": "x" * 4001}, headers=hdr).status_code == 422
+    assert client.post("/api/chat", json={"message": "a"}, headers=hdr).status_code == 200
+    assert client.post("/api/chat", json={"message": "x" * 4000}, headers=hdr).status_code == 200
+
+    # Image & upload boundaries
+    assert client.post("/api/jobs", json={"prompt": ""}, headers=hdr).status_code == 422
+    assert client.post("/api/jobs", json={"prompt": "p" * 2001}, headers=hdr).status_code == 422
+    assert client.post("/api/jobs", json={"prompt": "ok", "width": 255}, headers=hdr).status_code == 422
+    assert client.post("/api/jobs", json={"prompt": "ok", "width": 2049}, headers=hdr).status_code == 422
+    assert client.post("/api/jobs", json={"prompt": "ok", "steps": 0}, headers=hdr).status_code == 422
+    assert client.post("/api/jobs", json={"prompt": "ok", "steps": 51}, headers=hdr).status_code == 422
+    buf = io.BytesIO()
+    Image.new("RGB", (32, 32)).save(buf, format="PNG")
+    assert client.post(
+        "/api/jobs/validate-upload",
+        files={"file": ("small.png", buf.getvalue(), "image/png")},
+        headers=hdr,
+    ).status_code == 422
