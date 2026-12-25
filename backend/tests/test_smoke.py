@@ -410,3 +410,47 @@ def test_chatgpt_features_conversations_extract_regenerate_and_attach(studio):
     assert att.status_code == 200
     assert client.delete(f"/api/chat/conversations/{cid}", headers=hdr).status_code == 200
     assert client.get("/api/chat/conversations").json()["conversations"] == []
+
+
+def test_memory_fts5_private_redaction_and_ssrf_guard(studio):
+    from app.web_tools import is_safe_public_url
+
+    app, _settings = studio
+    client = TestClient(app)
+    csrf = _login_user(client)
+    hdr = {"X-CSRF-Token": csrf}
+
+    # SSRF guard blocks loopback & LAN private IPs
+    assert is_safe_public_url("http://127.0.0.1:8188/prompt")[0] is False
+    assert is_safe_public_url("http://192.168.1.192:8443")[0] is False
+    assert is_safe_public_url("file:///C:/Windows/win.ini")[0] is False
+
+    # Create memory with <private> block stripped
+    m = client.post(
+        "/api/memory",
+        json={
+            "title": "GPU Hardware",
+            "facts": "Uses RTX 5070 12GB <private>secret-key-123</private> on Windows 11",
+            "category": "fact",
+            "pinned": True,
+        },
+        headers=hdr,
+    )
+    assert m.status_code == 200, m.text
+    mid = m.json()["id"]
+    assert "secret-key-123" not in m.json()["facts"]
+    assert "[redacted]" in m.json()["facts"]
+
+    # FTS5 search finds it
+    hits = client.get("/api/memory?q=RTX+5070").json()["memories"]
+    assert any(h["id"] == mid for h in hits)
+
+    # /remember in chat persists automatically
+    r = client.post(
+        "/api/chat",
+        json={"message": "/remember Favorite coffee is bac xiu", "use_memory": True},
+        headers=hdr,
+    )
+    assert r.status_code == 200
+    assert r.json()["memory_saved"] is not None
+    assert client.delete(f"/api/memory/{mid}", headers=hdr).status_code == 200

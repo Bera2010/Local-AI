@@ -79,7 +79,11 @@ Authoritative doc: [`docs/final_stack_decisions.md`](docs/final_stack_decisions.
   - Chat `""`/`"   "`/`4001` chars → `422`; `1` char → `200`; `4000` chars → `200` (`2.37s`).
   - Image prompt/width/height/steps/upload min/max → all `422` out-of-range, `200` at bounds.
   - Strata `16,384` ctx: `23` tok (`1.05s`), `12,030` tok (`4.06s`, `56°C`, `10.0/12.2 GiB` VRAM, `8.92 GiB` RAM free), `22,023` tok → clean `400` with no crash.
-- [x] **ChatGPT-style Chat Upgrade (Gói 1–4) implemented, reviewed & live-verified (`pytest` 9/9 passed, live E2E passed):**
+- [x] **Internet Access (`🌐 Web` + `🧭 Browser-Use 1.0.12`) & Persistent Memory (`🧠 claude-mem` FTS5) implemented & live-verified (`pytest` 10/10 passed):**
+  - **Persistent Memory (`backend/app/memory_store.py`, `routers/memory.py`, `MemoryDrawer.tsx`):** SQLite FTS5 (`memory_observations` + `memory_observations_fts` BM25), progressive disclosure (pinned + top-5 FTS5 matches injected per turn), `<private>...</private>` redaction, `/remember` + auto-capture + `✨ Distill This Chat` via local Qwen4. Live cross-conversation recall verified (`7749`).
+  - **Fast Web (`🌐 Web` / `/web`):** DuckDuckGo search + SSRF-safe `httpx`/`BeautifulSoup` page reader with clickable citations.
+  - **Autonomous Chrome Agent (`🧭 Browser-Use` / `/browse`):** `browser-use 1.0.12` using local headless Chrome (`kind="chromium"`, `block_ip_addresses=True`, loopback/LAN domains prohibited, `ANONYMIZED_TELEMETRY=false`) driven by local Strata Qwen4 (`127.0.0.1:8190/v1`). Live verified: navigated `https://example.com` and executed DOM JS in 4 steps / 16s.
+- [x] **ChatGPT-style Chat Upgrade (Gói 1–4) implemented, reviewed & live-verified (`pytest` 10/10 passed, live E2E passed):**
   - Multi-conversation sidebar (`chat_conversations` table + CRUD `/api/chat/conversations`, `+ New Chat`, auto-title, rename, delete, mobile toggle).
   - Safe Markdown rendering (`marked` + `DOMPurify`) with per-block **Copy** buttons on code blocks + per-message Copy button.
   - **Stop** generating (`AbortController`), **Regenerate**, collapsible **Thinking / Reasoning** `<details>` box (`reasoning_content` SSE events), and per-conversation **Custom Instructions (`system_prompt`)**.

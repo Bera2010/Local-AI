@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { apiFetch, getCsrfToken } from '../api/client'
 import { MarkdownMessage } from '../components/MarkdownMessage'
+import { MemoryDrawer } from '../components/MemoryDrawer'
 
 interface Conversation {
   id: string
@@ -21,6 +22,8 @@ interface ChatMsg {
   backend?: string
   created_at?: string
   pending_status?: string
+  sources?: { index: string; title: string; url: string }[]
+  memory_saved?: string | null
 }
 
 interface TextAttachment {
@@ -46,6 +49,10 @@ export function ChatView() {
   const [messages, setMessages] = useState<ChatMsg[]>([])
   const [input, setInput] = useState('')
   const [reasoning, setReasoning] = useState(false)
+  const [useWeb, setUseWeb] = useState(false)
+  const [useBrowser, setUseBrowser] = useState(false)
+  const [useMemory, setUseMemory] = useState(true)
+  const [showMemory, setShowMemory] = useState(false)
   const [imageMode, setImageMode] = useState(false)
   const [showInstructions, setShowInstructions] = useState(false)
   const [systemPrompt, setSystemPrompt] = useState('')
@@ -319,6 +326,19 @@ export function ChatView() {
           try {
             const evt = JSON.parse(line.slice(5).trim())
             if (evt.conversation_id) convIdFromStream = evt.conversation_id
+            if (evt.sources || evt.memory_saved) {
+              setMessages((prev) => {
+                if (prev.length === 0) return prev
+                const copy = prev.slice()
+                const last = copy[copy.length - 1]
+                copy[copy.length - 1] = {
+                  ...last,
+                  sources: evt.sources || last.sources,
+                  memory_saved: evt.memory_saved || last.memory_saved,
+                }
+                return copy
+              })
+            }
             if (evt.reasoning) {
               setMessages((prev) => {
                 if (prev.length === 0) return prev
@@ -390,6 +410,9 @@ export function ChatView() {
       {
         message: text,
         reasoning,
+        use_web: useWeb,
+        use_browser: useBrowser,
+        use_memory: useMemory,
         conversation_id: activeConvId,
         system_prompt: systemPrompt || undefined,
         attachment_name: textAtt?.filename,
@@ -484,14 +507,27 @@ export function ChatView() {
             </div>
           </div>
 
-          <button
-            type="button"
-            className={`secondary ${showInstructions ? 'tab active' : ''}`}
-            onClick={() => setShowInstructions((v) => !v)}
-          >
-            ⚙ System Prompt
-          </button>
+          <div className="row" style={{ gap: 6 }}>
+            <button
+              type="button"
+              className={`secondary ${showMemory ? 'tab active' : ''}`}
+              onClick={() => setShowMemory((v) => !v)}
+            >
+              🧠 Memory
+            </button>
+            <button
+              type="button"
+              className={`secondary ${showInstructions ? 'tab active' : ''}`}
+              onClick={() => setShowInstructions((v) => !v)}
+            >
+              ⚙ System Prompt
+            </button>
+          </div>
         </div>
+
+        {showMemory && (
+          <MemoryDrawer activeConvId={activeConvId} onClose={() => setShowMemory(false)} />
+        )}
 
         {showInstructions && (
           <div className="sys-prompt-box">
@@ -544,6 +580,29 @@ export function ChatView() {
                     )}
                   </div>
                 </div>
+
+                {m.memory_saved && (
+                  <div className="muted" style={{ marginBottom: 6 }}>
+                    🧠 Saved memory: <b>{m.memory_saved}</b>
+                  </div>
+                )}
+
+                {m.sources && m.sources.length > 0 && (
+                  <div className="sources-row">
+                    {m.sources.map((s) => (
+                      <a
+                        key={s.index}
+                        href={s.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="source-chip"
+                        title={s.url}
+                      >
+                        [{s.index}] {s.title.slice(0, 38)}
+                      </a>
+                    ))}
+                  </div>
+                )}
 
                 {m.reasoning_content && (
                   <details className="thinking-box">
@@ -624,6 +683,24 @@ export function ChatView() {
               </button>
               <button
                 type="button"
+                className={`secondary ${useWeb ? 'tab active' : ''}`}
+                disabled={busy}
+                onClick={() => { setUseWeb((v) => !v); if (!useWeb) setUseBrowser(false) }}
+                title="Fast web search + page reader"
+              >
+                🌐 {useWeb ? 'Web: ON' : 'Web'}
+              </button>
+              <button
+                type="button"
+                className={`secondary ${useBrowser ? 'tab active' : ''}`}
+                disabled={busy}
+                onClick={() => { setUseBrowser((v) => !v); if (!useBrowser) setUseWeb(false) }}
+                title="Autonomous Chrome agent via browser-use (or type /browse <task>)"
+              >
+                🧭 {useBrowser ? 'Browser-Use: ON' : 'Browser-Use'}
+              </button>
+              <button
+                type="button"
                 className={`secondary ${imageMode ? 'tab active' : ''}`}
                 disabled={busy}
                 onClick={() => setImageMode((v) => !v)}
@@ -631,7 +708,16 @@ export function ChatView() {
               >
                 🎨 {imageMode ? 'Image: ON' : 'Image'}
               </button>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0, cursor: 'pointer' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 5, margin: 0, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={useMemory}
+                  onChange={(e) => setUseMemory(e.target.checked)}
+                  style={{ width: 'auto' }}
+                />
+                Memory
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 5, margin: 0, cursor: 'pointer' }}>
                 <input
                   type="checkbox"
                   checked={reasoning}

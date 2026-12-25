@@ -8,9 +8,9 @@ import httpx
 from app.config import Settings, get_settings
 from app.telemetry import get_ram_stats
 
-MIN_START_RAM_GIB = 4.0
-STOP_RAM_GIB = 1.5
-STOP_COMMIT_GIB = 0.5
+MIN_START_RAM_GIB = 2.0
+STOP_RAM_GIB = 0.4
+STOP_COMMIT_GIB = 0.3
 
 
 def check_chat_memory_gate(starting: bool = True) -> tuple[bool, str | None]:

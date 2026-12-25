@@ -12,9 +12,15 @@ from pydantic import BaseModel, Field
 from app.config import get_settings
 from app.db import connect, utcnow_iso
 from app.errors import api_error
+from app.memory_store import (
+    add_observation,
+    auto_capture_from_user_message,
+    build_progressive_memory_block,
+)
 from app.safety import check_prompt_safety
 from app.security.deps import AuthContext, require_session
 from app.telemetry import get_ram_stats
+from app.web_tools import browse_for_query, run_browser_use_agent
 from app.worker.backends.chat_backend import (
     MIN_START_RAM_GIB,
     STOP_COMMIT_GIB,
@@ -47,6 +53,9 @@ class ConversationUpdateRequest(BaseModel):
 class ChatSendRequest(BaseModel):
     message: str = Field(default="", max_length=4000)
     reasoning: bool = False
+    use_web: bool = False
+    use_browser: bool = False
+    use_memory: bool = True
     conversation_id: str | None = None
     system_prompt: str | None = Field(default=None, max_length=2000)
     regenerate: bool = False
@@ -404,13 +413,71 @@ def _prepare_chat_turn(payload: ChatSendRequest, ctx: AuthContext):
             (ctx.session_id, conv["id"]),
         ).fetchall()
         messages = [{"role": r["role"], "content": r["content"]} for r in reversed(hist_rows)]
-        sys_prompt = (payload.system_prompt if payload.system_prompt is not None else conv["system_prompt"]).strip()
-        if sys_prompt:
-            messages = [{"role": "system", "content": sys_prompt}] + messages
+
+        # 1. Persistent memory (claude-mem progressive disclosure + auto-capture)
+        memory_block = ""
+        captured_mem = None
+        if payload.use_memory:
+            query_for_mem = payload.message.strip() or (messages[-1]["content"] if messages else "")
+            if not payload.regenerate and query_for_mem:
+                if query_for_mem.lower().startswith("/remember "):
+                    fact = query_for_mem[10:].strip()
+                    if fact:
+                        captured_mem = add_observation(
+                            conn,
+                            title=fact[:60],
+                            facts=fact,
+                            category="fact",
+                            concepts="explicit",
+                            pinned=True,
+                            source_conversation_id=conv["id"],
+                        )
+                else:
+                    captured_mem = auto_capture_from_user_message(conn, query_for_mem, conv["id"])
+            memory_block, _used_mems = build_progressive_memory_block(conn, query_for_mem)
+
+        # 2. Live Web Search OR Autonomous Chrome Browser Agent (browser-use)
+        web_block = ""
+        web_sources: list[dict[str, str]] = []
+        wants_browser = payload.use_browser or payload.message.strip().lower().startswith("/browse ")
+        wants_web = payload.use_web or payload.message.strip().lower().startswith("/web ")
+        if wants_browser and not payload.regenerate:
+            if settings.enable_chat_phase15:
+                try:
+                    bu_result, web_sources = run_browser_use_agent(
+                        payload.message,
+                        chat_backend_url=settings.chat_backend_url,
+                        max_steps=8,
+                    )
+                    if bu_result:
+                        web_block = (
+                            "[Autonomous Browser-Use Agent Findings — summarize clearly for the user and cite visited URLs:]\n"
+                            f"{bu_result[:6000]}"
+                        )
+                except Exception as exc:
+                    web_block = f"[Browser-Use agent encountered an error ({exc}); falling back to quick web search.]"
+                    fb_block, web_sources = browse_for_query(payload.message)
+                    if fb_block:
+                        web_block = web_block + "\n\n" + fb_block
+            else:
+                web_block, web_sources = browse_for_query(payload.message)
+        elif wants_web and not payload.regenerate:
+            web_block, web_sources = browse_for_query(payload.message)
+
+        sys_parts: list[str] = []
+        base_sys = (payload.system_prompt if payload.system_prompt is not None else conv["system_prompt"]).strip()
+        if base_sys:
+            sys_parts.append(base_sys)
+        if memory_block:
+            sys_parts.append(memory_block)
+        if web_block:
+            sys_parts.append(web_block)
+        if sys_parts:
+            messages = [{"role": "system", "content": "\n\n".join(sys_parts)}] + messages
     finally:
         conn.close()
 
-    return (settings, backend, conv, messages), None
+    return (settings, backend, conv, messages, web_sources, captured_mem), None
 
 
 @router.post("")
@@ -418,7 +485,7 @@ def send_message(payload: ChatSendRequest, ctx: AuthContext = Depends(require_se
     prepared, err = _prepare_chat_turn(payload, ctx)
     if err is not None:
         return err
-    settings, backend, conv, messages = prepared
+    settings, backend, conv, messages, web_sources, captured_mem = prepared
 
     try:
         reply_text = backend.reply(messages, reasoning=payload.reasoning)
@@ -446,6 +513,8 @@ def send_message(payload: ChatSendRequest, ctx: AuthContext = Depends(require_se
         "backend": backend.name,
         "reasoning": payload.reasoning,
         "gpu_mode": "CHAT",
+        "sources": web_sources,
+        "memory_saved": captured_mem["title"] if captured_mem else None,
     }
 
 
@@ -454,10 +523,15 @@ def send_message_stream(payload: ChatSendRequest, ctx: AuthContext = Depends(req
     prepared, err = _prepare_chat_turn(payload, ctx)
     if err is not None:
         return err
-    settings, backend, conv, messages = prepared
+    settings, backend, conv, messages, web_sources, captured_mem = prepared
 
     def event_gen():
-        yield f"data: {json.dumps({'conversation_id': conv['id'], 'title': conv['title']}, ensure_ascii=False)}\n\n"
+        meta: dict = {"conversation_id": conv["id"], "title": conv["title"]}
+        if web_sources:
+            meta["sources"] = web_sources
+        if captured_mem:
+            meta["memory_saved"] = captured_mem["title"]
+        yield f"data: {json.dumps(meta, ensure_ascii=False)}\n\n"
         content_chunks: list[str] = []
         reasoning_chunks: list[str] = []
         try:

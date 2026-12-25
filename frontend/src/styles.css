@@ -324,3 +324,41 @@ th { color: var(--muted); font-weight: 600; }
   .chat-shell { flex-direction: column; }
   .chat-sidebar { width: 100%; max-height: 220px; }
 }
+
+.memory-panel {
+  background: var(--bg);
+  border: 1px solid var(--accent-2);
+  border-radius: 10px;
+  padding: 10px;
+  margin-bottom: 10px;
+}
+.memory-list {
+  max-height: 200px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.memory-item {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+}
+.sources-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.source-chip {
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  color: var(--accent);
+  text-decoration: none;
+}
+.source-chip:hover { border-color: var(--accent); }

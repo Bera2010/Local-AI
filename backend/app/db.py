@@ -50,6 +50,8 @@ def init_db(settings: Settings | None = None) -> None:
             (now,),
         )
         _migrate_chat_columns(conn)
+        from app.memory_store import init_memory_schema
+        init_memory_schema(conn)
         _seed_models(conn)
     finally:
         conn.close()
