@@ -177,45 +177,53 @@ def check_all() -> dict:
         except Exception as e:
             results["qwen_llm_repo"] = {"repo": PINNED_QWEN4_REPO, "error": str(e)}
 
-        try:
-            r = client.get(
-                "https://huggingface.co/api/models",
-                params={"author": "unsloth", "search": "Qwen", "sort": "lastModified", "direction": "-1", "limit": 12},
-            )
-            r.raise_for_status()
-            for item in r.json():
-                mid = item.get("id") or ""
-                lm = (item.get("lastModified") or "")[:10]
-                if "gguf" in mid.lower() and any(tag in mid.lower() for tag in ("qwen4", "qwen5", "qwen3.8", "qwen3.9")):
-                    results["qwen_llm_new_models"].append({
-                        "id": mid,
-                        "last_modified": lm,
-                        "url": f"https://huggingface.co/{mid}",
-                    })
-        except Exception:
-            pass
+        # Check official Qwen org + unsloth for newer Qwen4/Qwen5 releases
+        seen_llm = set()
+        for author, query in [("Qwen", "Qwen4"), ("Qwen", "Qwen5"), ("unsloth", "Qwen4"), ("unsloth", "Qwen5")]:
+            try:
+                r = client.get(
+                    "https://huggingface.co/api/models",
+                    params={"author": author, "search": query, "sort": "lastModified", "direction": "-1", "limit": 8},
+                )
+                r.raise_for_status()
+                for item in r.json():
+                    mid = item.get("id") or ""
+                    lm = (item.get("lastModified") or "")[:10]
+                    if mid and mid not in seen_llm:
+                        seen_llm.add(mid)
+                        results["qwen_llm_new_models"].append({
+                            "id": mid,
+                            "last_modified": lm,
+                            "url": f"https://huggingface.co/{mid}",
+                        })
+                        if any(tag in mid.lower() for tag in ("qwen4.1", "qwen4.5", "qwen5")):
+                            results["updates_found"].append(f"Model Qwen LLM moi: {mid}")
+            except Exception:
+                pass
 
-        # 5. Qwen-Image newer releases on Hugging Face
-        try:
-            r = client.get(
-                "https://huggingface.co/api/models",
-                params={"search": "Qwen-Image", "sort": "lastModified", "direction": "-1", "limit": 12},
-            )
-            r.raise_for_status()
-            for item in r.json():
-                mid = item.get("id") or ""
-                lm = (item.get("lastModified") or "")[:10]
-                owner = mid.split("/")[0].lower() if "/" in mid else ""
-                if owner in ("qwen", "comfy-org", "unsloth", "kijai", "city96"):
-                    results["qwen_image_models"].append({
-                        "id": mid,
-                        "last_modified": lm,
-                        "url": f"https://huggingface.co/{mid}",
-                    })
-                    if any(v in mid.lower() for v in ("2.2", "2.5", "3.0", "qwen-image-3")):
-                        results["updates_found"].append(f"Model anh moi: {mid}")
-        except Exception:
-            pass
+        # 5. Qwen-Image official releases on Hugging Face (Qwen + Comfy-Org)
+        seen_img = set()
+        for author in ("Qwen", "Comfy-Org"):
+            try:
+                r = client.get(
+                    "https://huggingface.co/api/models",
+                    params={"author": author, "search": "Qwen-Image", "sort": "lastModified", "direction": "-1", "limit": 8},
+                )
+                r.raise_for_status()
+                for item in r.json():
+                    mid = item.get("id") or ""
+                    lm = (item.get("lastModified") or "")[:10]
+                    if mid and mid not in seen_img:
+                        seen_img.add(mid)
+                        results["qwen_image_models"].append({
+                            "id": mid,
+                            "last_modified": lm,
+                            "url": f"https://huggingface.co/{mid}",
+                        })
+                        if any(v in mid.lower() for v in ("2.2", "2.5", "3.0", "qwen-image-3")):
+                            results["updates_found"].append(f"Model anh moi: {mid}")
+            except Exception:
+                pass
 
     return results
 

@@ -15,6 +15,6 @@ try {
     $ni.BalloonTipText = $Message
     $ni.Visible = $true
     $ni.ShowBalloonTip(5000)
-    Start-Sleep -Milliseconds 1200
+    Start-Sleep -Seconds 4
     $ni.Dispose()
 } catch {}

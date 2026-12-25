@@ -13,6 +13,7 @@ import ctypes
 import json
 import os
 import socket
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -35,10 +36,9 @@ PC_URL = "http://127.0.0.1:3000"
 PHONE_URL = "https://192.168.1.192:8443"
 IDLE_LIMIT_SECONDS = 2 * 60 * 60  # 2 hours
 
-# Files whose modification times indicate real user activity (chats, LLM calls, image generation)
+# Log files whose modification times indicate real inference/image generation
+WEBUI_DB = ROOT / "data" / "open-webui" / "webui.db"
 ACTIVITY_WATCH_FILES = [
-    ROOT / "data" / "open-webui" / "webui.db-wal",
-    ROOT / "data" / "open-webui" / "webui.db",
     ROOT / "runtimes" / "strata" / "control" / "strata-qwen4-35b-a3b-ud-iq4_xs.log",
     LOG_DIR / "strata.log",
     LOG_DIR / "comfyui.log",
@@ -115,11 +115,21 @@ class TrayManager:
         SETTINGS_FILE.write_text(json.dumps(obj, indent=2, ensure_ascii=False), encoding="utf-8")
 
     def _snapshot_mtimes(self) -> dict[str, float]:
-        snap = {}
+        snap: dict[str, float] = {}
         for p in ACTIVITY_WATCH_FILES:
             try:
                 if p.exists():
                     snap[str(p)] = p.stat().st_mtime
+            except Exception:
+                pass
+        # Track actual user chat updates in SQLite (immune to background tab/scheduler noise)
+        if WEBUI_DB.is_file():
+            try:
+                conn = sqlite3.connect(f"file:{WEBUI_DB}?mode=ro", uri=True, timeout=1.0)
+                row = conn.execute("SELECT MAX(updated_at) FROM chat").fetchone()
+                conn.close()
+                if row and row[0]:
+                    snap["db_chat_max_updated_at"] = float(row[0])
             except Exception:
                 pass
         return snap
@@ -220,6 +230,9 @@ class TrayManager:
         self._run_ps1_async("stop_all.ps1", ["-Notify"])
 
     def on_open_pc(self, icon=None, item=None) -> None:
+        if self._detect_state() == "stopped":
+            self._notify("Local AI đang TẮT", "Hãy bấm '🟢 Bật Full' hoặc '⚡ Bật Chỉ Chat' trước khi mở trình duyệt.")
+            return
         webbrowser.open(PC_URL)
 
     def on_copy_phone(self, icon=None, item=None) -> None:
