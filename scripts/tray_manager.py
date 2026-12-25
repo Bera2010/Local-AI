@@ -252,6 +252,16 @@ class TrayManager:
             return
         webbrowser.open(PC_URL)
 
+    def on_open_krita(self, icon=None, item=None) -> None:
+        self._notify("Krita AI Canvas", "Đang mở Krita 6 Portable (Qwen-Image 2.1 Turbo Canvas)...")
+        subprocess.Popen(
+            [
+                "powershell", "-NoProfile", "-WindowStyle", "Hidden",
+                "-ExecutionPolicy", "Bypass", "-File", str(SCRIPTS / "start_krita.ps1"),
+            ],
+            creationflags=CREATE_NO_WINDOW,
+        )
+
     def on_copy_phone(self, icon=None, item=None) -> None:
         _copy_to_clipboard(PHONE_URL)
         self._notify("Đã copy link điện thoại", f"{PHONE_URL} (iPhone cũng dùng được https://bera.local)")
@@ -384,6 +394,7 @@ class TrayManager:
             pystray.MenuItem("🔴 Tắt sạch toàn bộ (0 RAM / VRAM)", self.on_stop_all),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("🌐 Mở trên PC (127.0.0.1:3000)", self.on_open_pc, default=True),
+            pystray.MenuItem("🎨 Mở Krita AI Canvas (Sửa ảnh Inpaint/Layer)", self.on_open_krita),
             pystray.MenuItem("📱 Copy link điện thoại (https://192.168.1.192)", self.on_copy_phone),
             pystray.MenuItem("📜 Copy link cài chứng chỉ ĐT (rootCA.crt)", self.on_copy_ca_url),
             pystray.MenuItem("🔐 Cài chứng chỉ lên PC này (hết Unsafe)", self.on_install_pc_cert),

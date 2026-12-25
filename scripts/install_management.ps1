@@ -60,6 +60,13 @@ foreach ($dir in $ShortcutDirs) {
         -Arguments "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$Scripts\check_updates.ps1`" -NotifyAlways -OpenReport" `
         -Description "Kiem tra ban moi Open WebUI, Strata, ComfyUI va cac model Qwen" `
         -IconLoc "shell32.dll,238"
+
+    New-Shortcut `
+        -Path (Join-Path $dir "Local AI - Krita Canvas.lnk") `
+        -Target "powershell.exe" `
+        -Arguments "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$Scripts\start_krita.ps1`"" `
+        -Description "Mo Krita 6 Portable + AI Diffusion (Qwen-Image 2.1 Turbo Canvas / Inpaint)" `
+        -IconLoc "$Root\runtimes\krita\bin\krita.exe,0"
 }
 
 Write-Host "[OK] Created shortcuts in E:\Local-AI\Shortcuts\ and Start Menu -> Local AI" -ForegroundColor Green

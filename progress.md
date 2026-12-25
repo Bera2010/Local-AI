@@ -2,7 +2,7 @@
 
 > **For incoming AI sessions / other accounts:** Read this file first before making changes. Keep this file up to date after every milestone per [`GEMINI.md`](GEMINI.md).
 
-**Last updated:** 2026-12-25 23:21 (+07:00)
+**Last updated:** 2026-12-26 00:13 (+07:00)
 **Repo:** `E:\Local-AI` → `https://github.com/Bera2010/Local-AI` (branch `main` = **128K official**, branch `ctx-64k` = **64K baseline** at `50b8826`)
 **Workspace rules:** Single-agent sequential work. **Strictly drive `E:` only** — no Docker Desktop/WSL2, no `C:` caches/temp/models.
 
@@ -29,15 +29,19 @@ E:\Local-AI\
 │   ├── diffusion_models\        # qwen_image_2.1_turbo_int8_convrot.safetensors (7.26 GB)
 │   ├── text_encoders\           # qwen3vl_8b_int8_convrot.safetensors (9.35 GB)
 │   ├── vae\                     # qwen_image_2.1_vae_bf16.safetensors (676 MB)
+│   ├── upscale_models\          # 2x/4x RealPLKSR DF2K fp16 (29.6 MB, for Krita Canvas)
+│   ├── inpaint\                 # MAT_Places512_G_fp16.safetensors (125.3 MB, for Krita Canvas)
 │   └── llm\Qwen4-35B-A3B-UD-IQ4_XS\  # 2 GGUF shards (29.84 GiB) + mmproj-BF16.gguf (861 MB, Vision)
 ├── runtimes\
-│   ├── comfyui\ComfyUI_windows_portable\  # ComfyUI 0.50.0 (PyTorch 2.14.1+cu130, sm_120)
+│   ├── comfyui\ComfyUI_windows_portable\  # ComfyUI 0.50.0 (PyTorch 2.14.1+cu130, sm_120) + 4 Krita custom nodes + unload hook
+│   ├── krita\                   # Krita 6.0.5 Portable (658 MB) + krita-ai-diffusion v2.0.1 plugin (in share/krita/pykrita)
 │   ├── open-webui\              # Portable Python 3.12.16 + Open WebUI 0.14.3 (.venv)
 │   ├── strata\                  # Strata v0.2.42 control + q4_lite_engine (CUDA 13) + prepared pack/MTP
 │   └── tools\                   # caddy.exe (v2.11.9), mkcert.exe (v1.4.4), uv.exe (0.14.0)
 ├── data\
 │   ├── certs\                   # studio.{crt,key} (bera.local + IP, valid until 2029-03-25), mkcert_ca/, public/rootCA.crt
 │   ├── open-webui\              # Open WebUI SQLite DB, ChromaDB, uploads, hf_cache
+│   ├── krita\                   # Krita appdata/localdata on E: (NTFS junctions from %APPDATA%\krita & %LOCALAPPDATA%\krita)
 │   ├── caddy\                   # Caddy state on E:
 │   ├── backups\                 # Weekly hot SQLite backups of webui.db, .webui_secret_key, certs (retains last 4)
 │   ├── logs\                    # Rotated headless service logs (comfyui, strata, open_webui, caddy)
@@ -57,6 +61,7 @@ E:\Local-AI\
     ├── install_management.ps1   # Creates Start Menu + E:\Local-AI\Shortcuts\ + Weekly Task Scheduler job
     ├── notify_toast.ps1         # Zero-dependency Windows notification helper
     ├── start_comfyui_safe.ps1   # Loopback 127.0.0.1:8188 (HF/Torch/XDG caches + TEMP on E:)
+    ├── start_krita.ps1          # Launches Krita 6.0.5 Portable on E:, auto-ensures ComfyUI :8188 is UP (Qwen-Image 2.1 Turbo Canvas)
     ├── start_strata.ps1         # Loopback 127.0.0.1:8190 (128K k8v4, HeadroomGiB=8, Vision CPU, LOCALAPPDATA on E:, ComfyUI before_load)
     ├── before_strata_load.py    # Strata before_load hook: calls ComfyUI /free and waits for VRAM + Windows Commit release
     ├── setup_pagefile_e.ps1     # 1-click Admin helper to add 24-32 GiB E:\pagefile.sys (raises Windows Commit Limit to ~64-72 GiB)
@@ -90,6 +95,10 @@ E:\Local-AI\
 - **Full-Stack Stress Test (`ComfyUI 8-step Image Gen` → Immediate `Strata 128K` Handoff, `STRATA_RESIDENT_PIN=0` + `HeadroomGiB=8` + `before_strata_load.py`, all 4 services live):**
   - **2 consecutive cycles (`ComfyUI Gen` → `Strata 128K` → `ComfyUI Gen` → `Strata 128K`):** **2/2 PASS** even when `requested 8.03 GiB > available commit 5.76 GiB` — `8.03 GiB` pageable resident experts loaded in `4s` (`pinned 0.00 GiB`), `3,357` GPU slots, `--adapt-async 1` active, **`78.6–90.2 tok/s`** decode (`7.2 GiB` RAM free, `53–55°C`), zero `[pinned-memory-exhausted]` errors.
   - **Full-Stack 128K long-context speeds right after ComfyUI:** **60K** `3,559 tok/s` prefill / `75.6 tok/s` decode (`100%` needle recall), **118K** `4,056 tok/s` prefill / `66.5 tok/s` decode (`100%` needle recall, `57°C`). Optional: run `scripts/setup_pagefile_e.ps1` once (Admin + reboot) to expand Windows Commit Limit from `~38 GiB` to `~64–72 GiB`.
+- **Krita 6.0.5 Portable + `krita-ai-diffusion v2.0.1` Canvas E2E & Benchmark (0 duplicate GB, strictly on `E:`):**
+  - **Custom Nodes & Detection:** `13/13` required nodes loaded (`comfyui-tooling-nodes`, `comfyui-inpaint-nodes`, `ComfyUI_IPAdapter_plus`, `comfyui_controlnet_aux`); `/api/etn/model_info` auto-detects `qwen_image_2.1_turbo_int8_convrot.safetensors` as `qwen-image21` (`Arch.qwen2`, native alpha + edit + instruction control, pre-selected built-in `Qwen 2.1 Turbo` 8-step style).
+  - **Footprint & Zero `C:` Leakage:** `658 MB` Krita Portable + `147.7 MB` helper models (`2x/4x RealPLKSR` + `MAT_Places512`) on `E:`, NTFS junctions redirecting `%APPDATA%\krita` & `%LOCALAPPDATA%\krita` → `E:\Local-AI\data\krita\`.
+  - **Measured Speeds & 2-Way GPU Handoff:** Strata 128K loaded → Krita Qwen 2.1 Create `1024×1024` (8 steps, auto-unloaded Strata) **`15.53s`** (`59°C`); Krita `MAT_Places512` Inpaint + `2×` AI Upscale (`2048×2048`) **`4.33s`** with **`0.00` pixel diff** outside mask (`50°C`); immediate resume back to Strata 128K **`16.84s`** (`7.29 GiB` RAM free, `47°C`, 0 errors).
 - **Multimodal & Office E2E Verified (`5/5` PASS via live Open WebUI APIs):**
   1. **Excel (`.xlsx` multi-sheet):** uploaded via `/api/v1/files/` → extracted & summed accurately (`$61,400`, `BERA-2026`).
   2. **Word (`.docx` headings + table):** uploaded via `/api/v1/files/` → extracted table values accurately (`LOTUS-99`, `192.168.1.192:8443`).
