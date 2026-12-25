@@ -2,7 +2,7 @@
 
 > **For incoming AI sessions / other accounts:** Read this file first before making changes. Keep this file up to date after every milestone per [`GEMINI.md`](GEMINI.md).
 
-**Last updated:** 2026-12-25 18:14 (+07:00)
+**Last updated:** 2026-12-25 18:29 (+07:00)
 **Repo:** `E:\Local-AI` (local Git, branch `main`)
 **Workspace rules:** Single-agent sequential work. **Strictly drive `E:` only** — no Docker Desktop/WSL2, no `C:` caches/temp/models.
 
@@ -65,7 +65,8 @@ E:\Local-AI\
     ├── install_pc_cert.ps1      # 1-click installs E:\...\mkcert_ca\rootCA.pem into Windows Trusted Root store
     ├── ow_hooks\sitecustomize.py          # Auto-unloads Strata before ComfyUI + in-process Vietnamese Edge-TTS/gTTS (`edge://local`)
     ├── open_webui_office_tool.py          # Active Workspace Tool (`office_files`): Create & Edit Word/Excel + Create PowerPoint (.pptx)
-    ├── open_webui_default_guard_filter.py # Active Global Filter: auto-enables `office_files` + 32K overflow safety net
+    ├── open_webui_pc_control_tool.py      # Admin-Only Tool (`pc_system_control`): PC telemetry, VRAM unload, stop AI, shutdown/restart/sleep + cancel
+    ├── open_webui_default_guard_filter.py # Active Global Filter: scopes `office_files` vs Admin Control (`tool_approval_mode=ask`) + 32K guard
     ├── comfyui_unload_strata_hook.py      # Tracked copy of ComfyUI custom_node auto-unloading Strata before /prompt
     ├── open_webui_gpu_switcher.py         # Optional Open WebUI Filter
     └── open_webui_free_gpu_action.py      # Optional 1-click Open WebUI Action to unload GPU
@@ -100,6 +101,10 @@ E:\Local-AI\
      - **Max image input:** `8K Ultra-HD` (`7680×4320`, `33.2 MP`) read accurately by Strata Vision in `6.96s` (`max_tokens: 512` vision budget); ComfyUI Image Edit auto-resizes up to `4096×4096` around `1024×1024` aspect-preserving latents; Strata HTTP body limit `256 MiB`.
      - **Max single-turn raw text:** verified `30,833 / 32,768` tokens (`5.85s`, `5,515.8 tok/s` prefill); single raw paste `>32,768` tokens returns clean `400` (attach large texts as files instead).
      - **2-Layer Auto-Compact:** Layer 1 Native LLM Auto-Compact (`~23K` tokens > `16K` threshold) summarized older turns & preserved early facts (`PHOENIX-77`); Layer 2 `32K Context Guard` filter prevented `400` overflow even on extreme `~38K`-token multi-turn spikes (`14.34s`, preserved `PHOENIX-77`).
+  8. **Admin-Only PC System Control (`🛡️ Qwen4 — Admin Control`, Package 1) Verified (`5/5` PASS):**
+     - Dedicated admin-only model preset (`qwen4-admin-control`, `access_grants=[]`, `web_search=false`, `toolIds=['pc_system_control']`, `tool_approval_mode='ask'`).
+     - 3-layer security isolation verified: `0` non-admin DB grants, Filter strips `pc_system_control` from non-admins and regular `qwen4-35b-a3b-ud-iq4_xs` chats, every tool function enforces `__user__['role'] == 'admin'`.
+     - Verified live PC telemetry (CPU/RAM/RTX 5070 VRAM+temp/Drive E/services), `30s` minimum countdown clamp + cancelable markers for `shutdown`/`restart`/`sleep` (true Suspend via WinForms), and live Open WebUI Tool Approval Gate (`schedule_pc_power` pauses in `status=pending` waiting for Admin Approve/Reject click).
 - **Admin account note:** Admin email in `data/open-webui/webui.db` (`user` + `auth` tables) updated to `binhducnguyen2010@gmail.com`.
 
 ## 4. First-Time Setup Checklist in Open WebUI (`http://127.0.0.1:3000`)

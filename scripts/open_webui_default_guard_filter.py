@@ -1,8 +1,8 @@
 """
 title: Default Office Tool & 32K Context Guard
 author: Local AI Workspace
-version: 1.2.0
-description: Auto-enables Office Files (Word/Excel Create & Edit) tool for all chats and adds a hard 32K overflow safety net behind native Context Compaction.
+version: 1.3.0
+description: Auto-enables Office Files for regular chat, strictly scopes PC System Control + Tool Approval ('ask') to Admin Control preset only, and guards the 32K context ceiling.
 """
 
 
@@ -26,10 +26,26 @@ def _msg_char_len(msg: dict) -> int:
 class Filter:
     MAX_SAFE_CHARS = 92000  # ~28K Qwen4 tokens, emergency safety net behind 16K native LLM compaction
 
-    def inlet(self, body: dict, __user__: dict = None) -> dict:
-        tids = list(body.get("tool_ids") or [])
-        if "office_files" not in tids:
-            tids.append("office_files")
+    def inlet(self, body: dict, __user__: dict = None, __metadata__: dict = None) -> dict:
+        model_id = str(body.get("model") or "")
+        is_admin = isinstance(__user__, dict) and __user__.get("role") == "admin"
+        tids = [t for t in (body.get("tool_ids") or []) if t != "pc_system_control"]
+
+        if model_id == "qwen4-admin-control":
+            if is_admin:
+                tids.append("pc_system_control")
+                # Always enforce interactive Approve / Reject confirmation on PC control preset
+                params = dict(body.get("params") or {})
+                params["tool_approval_mode"] = "ask"
+                body["params"] = params
+                if isinstance(__metadata__, dict):
+                    meta_params = dict(__metadata__.get("params") or {})
+                    meta_params["tool_approval_mode"] = "ask"
+                    __metadata__["params"] = meta_params
+        else:
+            if "office_files" not in tids:
+                tids.append("office_files")
+
         body["tool_ids"] = tids
         return body
 
