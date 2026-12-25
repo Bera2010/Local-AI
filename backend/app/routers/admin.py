@@ -246,3 +246,18 @@ def create_backup(ctx: AuthContext = Depends(require_admin_stepup)):
     finally:
         conn.close()
     return JSONResponse(status_code=201, content={"filename": filename, "size_bytes": size_bytes})
+
+
+@router.post("/gpu/unload")
+def unload_gpu(ctx: AuthContext = Depends(require_admin)):
+    from app.worker.backends.comfyui_backend import ComfyUIBackend
+
+    settings = get_settings()
+    if settings.inference_backend == "comfyui":
+        ComfyUIBackend(settings).free_vram()
+    conn = connect(settings)
+    try:
+        log_audit(conn, ctx.role, "gpu_unload")
+    finally:
+        conn.close()
+    return {"ok": True}

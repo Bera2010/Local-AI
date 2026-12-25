@@ -49,9 +49,21 @@ def init_db(settings: Settings | None = None) -> None:
             """,
             (now,),
         )
+        _migrate_chat_columns(conn)
         _seed_models(conn)
     finally:
         conn.close()
+
+
+def _migrate_chat_columns(conn: sqlite3.Connection) -> None:
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(chat_messages)").fetchall()}
+    if "conversation_id" not in cols:
+        conn.execute("ALTER TABLE chat_messages ADD COLUMN conversation_id TEXT")
+    if "reasoning_content" not in cols:
+        conn.execute("ALTER TABLE chat_messages ADD COLUMN reasoning_content TEXT NOT NULL DEFAULT ''")
+    if "image_job_id" not in cols:
+        conn.execute("ALTER TABLE chat_messages ADD COLUMN image_job_id TEXT")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_chat_messages_conv ON chat_messages(conversation_id, id ASC)")
 
 
 def _seed_models(conn: sqlite3.Connection) -> None:

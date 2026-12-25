@@ -38,7 +38,7 @@ class ChatBackend(Protocol):
 
     def reply(self, messages: list[dict[str, str]], reasoning: bool = False) -> str: ...
 
-    def stream_reply(self, messages: list[dict[str, str]], reasoning: bool = False) -> Iterator[str]: ...
+    def stream_reply(self, messages: list[dict[str, str]], reasoning: bool = False) -> Iterator[tuple[str, str]]: ...
 
 
 class MockChatBackend:
@@ -53,10 +53,12 @@ class MockChatBackend:
             "Enable ENABLE_CHAT_PHASE15=true with Strata on 127.0.0.1:8190 for real replies."
         )
 
-    def stream_reply(self, messages: list[dict[str, str]], reasoning: bool = False) -> Iterator[str]:
+    def stream_reply(self, messages: list[dict[str, str]], reasoning: bool = False) -> Iterator[tuple[str, str]]:
+        if reasoning:
+            yield ("reasoning", "Thinking through the request in mock XHigh mode... ")
         full = self.reply(messages, reasoning=reasoning)
         for token in full.split(" "):
-            yield token + " "
+            yield ("content", token + " ")
 
 
 class StrataChatBackend:
@@ -85,7 +87,7 @@ class StrataChatBackend:
             data = resp.json()
         return data["choices"][0]["message"]["content"]
 
-    def stream_reply(self, messages: list[dict[str, str]], reasoning: bool = False) -> Iterator[str]:
+    def stream_reply(self, messages: list[dict[str, str]], reasoning: bool = False) -> Iterator[tuple[str, str]]:
         payload = self._payload(messages, reasoning=reasoning, stream=True)
         with httpx.Client(base_url=self.base_url, timeout=300.0) as client:
             with client.stream("POST", "/v1/chat/completions", json=payload) as resp:
@@ -104,9 +106,12 @@ class StrataChatBackend:
                     if not choices:
                         continue
                     delta = choices[0].get("delta") or {}
+                    rc = delta.get("reasoning_content")
+                    if rc:
+                        yield ("reasoning", rc)
                     text = delta.get("content")
                     if text:
-                        yield text
+                        yield ("content", text)
 
 
 def build_chat_backend(settings: Settings | None = None) -> ChatBackend:

@@ -118,6 +118,12 @@ export function AdminView() {
           >
             Gaming Mode: {state?.gaming_mode_enabled ? 'ON' : 'OFF'}
           </button>
+          <button
+            className="secondary"
+            onClick={() => act('/api/admin/gpu/unload', { method: 'POST' }, 'ComfyUI VRAM unloaded.')}
+          >
+            Unload ComfyUI VRAM
+          </button>
         </div>
 
         {err && <div className="error">{err}</div>}

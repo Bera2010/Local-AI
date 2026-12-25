@@ -79,7 +79,14 @@ Authoritative doc: [`docs/final_stack_decisions.md`](docs/final_stack_decisions.
   - Chat `""`/`"   "`/`4001` chars → `422`; `1` char → `200`; `4000` chars → `200` (`2.37s`).
   - Image prompt/width/height/steps/upload min/max → all `422` out-of-range, `200` at bounds.
   - Strata `16,384` ctx: `23` tok (`1.05s`), `12,030` tok (`4.06s`, `56°C`, `10.0/12.2 GiB` VRAM, `8.92 GiB` RAM free), `22,023` tok → clean `400` with no crash.
-- [x] **Chat SSE token streaming (`POST /api/chat/stream`) enabled & live-verified** (`29` chunks streamed live, TTFT `1.12s`, total `1.44s`; `ChatView.tsx` auto-scrolls & renders tokens live; RAM watchdog adjusted to `1.5 GiB` steady-state floor for Strata `--resident-experts`; `pytest` **8/8 passed**).
+- [x] **ChatGPT-style Chat Upgrade (Gói 1–4) implemented, reviewed & live-verified (`pytest` 9/9 passed, live E2E passed):**
+  - Multi-conversation sidebar (`chat_conversations` table + CRUD `/api/chat/conversations`, `+ New Chat`, auto-title, rename, delete, mobile toggle).
+  - Safe Markdown rendering (`marked` + `DOMPurify`) with per-block **Copy** buttons on code blocks + per-message Copy button.
+  - **Stop** generating (`AbortController`), **Regenerate**, collapsible **Thinking / Reasoning** `<details>` box (`reasoning_content` SSE events), and per-conversation **Custom Instructions (`system_prompt`)**.
+  - **In-chat image generation (`/img <prompt>` or 🎨 toggle)** & **Phase 2 image edit (`img2img`, `ENABLE_PHASE2_EDIT=true`)** rendered inline inside chat bubbles (`POST /api/chat/attach-job`).
+  - **File attachments (`POST /api/chat/extract-file`)** supporting `.pdf` (`pypdf`) and text/code files (`.txt`, `.md`, `.py`, `.js`, `.ts`, `.json`, `.csv`, etc.) injected cleanly into context.
+  - **Admin GPU Unload (`POST /api/admin/gpu/unload`)** button added to `AdminView`.
+- [x] **Chat SSE token streaming (`POST /api/chat/stream`) enabled & live-verified** (`29` chunks streamed live, TTFT `1.12s`, total `1.44s`; `ChatView.tsx` auto-scrolls & renders tokens live; RAM watchdog adjusted to `1.5 GiB` steady-state floor for Strata `--resident-experts`; `pytest` **9/9 passed**).
 - [x] Chat UX updated: **Enter to send**, **Shift+Enter for newline** (`ChatView.tsx`, commit `9e1c8ed`).
 
 ## 4. Not Yet Done / Next Steps

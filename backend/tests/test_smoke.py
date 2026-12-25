@@ -23,6 +23,7 @@ def studio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("MODELS_DIR", str(models_dir))
     monkeypatch.setenv("INFERENCE_BACKEND", "mock")
     monkeypatch.setenv("ENABLE_CHAT_PHASE15", "false")
+    monkeypatch.setenv("ENABLE_PHASE2_EDIT", "false")
     monkeypatch.setenv("COOKIE_SECURE", "false")
     monkeypatch.setenv("CSRF_SECRET", "test-secret-key-for-smoke-tests")
     get_settings.cache_clear()
@@ -348,3 +349,64 @@ def test_chat_sse_streaming(studio):
     assert '"done": true' in r.text
     hist = client.get("/api/chat").json()["messages"]
     assert len(hist) == 2 and "MOCK CHAT" in hist[1]["content"]
+
+
+def test_chatgpt_features_conversations_extract_regenerate_and_attach(studio):
+    app, _settings = studio
+    client = TestClient(app)
+    csrf = _login_user(client)
+    hdr = {"X-CSRF-Token": csrf}
+
+    # 1. Create conversation + system prompt + rename
+    conv = client.post(
+        "/api/chat/conversations",
+        json={"title": "Initial", "system_prompt": "Be concise"},
+        headers=hdr,
+    )
+    assert conv.status_code == 200
+    cid = conv.json()["id"]
+    upd = client.patch(f"/api/chat/conversations/{cid}", json={"title": "Renamed Chat"}, headers=hdr)
+    assert upd.status_code == 200 and upd.json()["title"] == "Renamed Chat"
+
+    # 2. Extract text file attachment
+    ext = client.post(
+        "/api/chat/extract-file",
+        files={"file": ("notes.md", b"# Hello\nThis is test content.", "text/markdown")},
+        headers=hdr,
+    )
+    assert ext.status_code == 200
+    assert "Hello" in ext.json()["text"]
+
+    # 3. Stream with reasoning + attachment + regenerate
+    s1 = client.post(
+        "/api/chat/stream",
+        json={
+            "message": "Summarize this",
+            "reasoning": True,
+            "conversation_id": cid,
+            "attachment_name": "notes.md",
+            "attachment_text": ext.json()["text"],
+        },
+        headers=hdr,
+    )
+    assert s1.status_code == 200
+    assert '"reasoning":' in s1.text and '"delta":' in s1.text
+
+    s2 = client.post(
+        "/api/chat/stream",
+        json={"regenerate": True, "reasoning": False, "conversation_id": cid},
+        headers=hdr,
+    )
+    assert s2.status_code == 200
+    msgs = client.get(f"/api/chat?conversation_id={cid}").json()["messages"]
+    assert len(msgs) == 2  # regenerate replaced assistant turn
+
+    # 4. Attach image job to conversation & delete conversation
+    att = client.post(
+        "/api/chat/attach-job",
+        json={"conversation_id": cid, "prompt": "a cat", "job_id": "deadbeef1234", "label": "Generated image"},
+        headers=hdr,
+    )
+    assert att.status_code == 200
+    assert client.delete(f"/api/chat/conversations/{cid}", headers=hdr).status_code == 200
+    assert client.get("/api/chat/conversations").json()["conversations"] == []
