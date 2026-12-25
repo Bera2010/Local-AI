@@ -2,7 +2,7 @@
 
 > **For incoming AI sessions / other accounts:** Read this file first before making changes. Keep this file up to date after every milestone per [`GEMINI.md`](GEMINI.md).
 
-**Last updated:** 2026-12-25 16:13 (+07:00)
+**Last updated:** 2026-12-25 16:25 (+07:00)
 **Repo:** `E:\Local-AI` (local Git, branch `main`)
 **Workspace rules:** Single-agent sequential work. **Strictly drive `E:` only** — no Docker Desktop/WSL2, no `C:` caches/temp/models.
 
@@ -29,7 +29,7 @@ E:\Local-AI\
 │   ├── diffusion_models\        # qwen_image_2.1_turbo_int8_convrot.safetensors (7.26 GB)
 │   ├── text_encoders\           # qwen3vl_8b_int8_convrot.safetensors (9.35 GB)
 │   ├── vae\                     # qwen_image_2.1_vae_bf16.safetensors (676 MB)
-│   └── llm\Qwen4-35B-A3B-UD-IQ4_XS\  # 2 GGUF shards (29.84 GiB)
+│   └── llm\Qwen4-35B-A3B-UD-IQ4_XS\  # 2 GGUF shards (29.84 GiB) + mmproj-BF16.gguf (861 MB, Vision)
 ├── runtimes\
 │   ├── comfyui\ComfyUI_windows_portable\  # ComfyUI 0.50.0 (PyTorch 2.14.1+cu130, sm_120)
 │   ├── open-webui\              # Portable Python 3.12.16 + Open WebUI 0.14.3 (.venv)
@@ -43,24 +43,27 @@ E:\Local-AI\
 ├── workflows\
 │   └── qwen_image_2_1_openwebui.json      # Verified ComfyUI 0.50.0 Qwen-Image 2.1 Turbo API workflow
 └── scripts\
-    ├── start_all.ps1            # 1-click launch of ComfyUI + Strata + Open WebUI + Caddy
-    ├── start_comfyui_safe.ps1   # Loopback 127.0.0.1:8188
-    ├── start_strata.ps1         # Loopback 127.0.0.1:8190 (Python 3.12 from open-webui\.venv)
-    ├── start_open_webui.ps1     # Loopback 127.0.0.1:3000 (pre-wired to Strata + ComfyUI + DDG)
-    ├── start_https_proxy.ps1    # LAN HTTPS :8443 -> 127.0.0.1:3000
-    ├── Caddyfile
+    ├── start_all.ps1            # 1-click launch of ComfyUI + Strata + Open WebUI + Caddy (waits for 8188/8190)
+    ├── stop_all.ps1             # Gracefully unloads Strata + ComfyUI (2s settle) and stops all 4 services
+    ├── start_comfyui_safe.ps1   # Loopback 127.0.0.1:8188 (HF/Torch/XDG caches + TEMP on E:)
+    ├── start_strata.ps1         # Loopback 127.0.0.1:8190 (Vision CPU, LOCALAPPDATA on E:, ComfyUI before_load)
+    ├── start_open_webui.ps1     # Loopback 127.0.0.1:3000 (pre-wired to Strata + ComfyUI + DDG + Memory ON)
+    ├── start_https_proxy.ps1    # LAN HTTPS :8443 -> 127.0.0.1:3000 (TEMP + state on E:)
+    ├── Caddyfile                # :8443 proxy with flush_interval -1 for SSE streaming
     ├── extra_model_paths.yaml
-    ├── generate_local_cert.ps1
-    └── open_webui_gpu_switcher.py         # Optional Open WebUI Filter to call ComfyUI /free before chat
+    ├── generate_local_cert.ps1  # mkcert CAROOT pinned on E:
+    ├── comfyui_unload_strata_hook.py      # Tracked copy of ComfyUI custom_node auto-unloading Strata before /prompt
+    ├── open_webui_gpu_switcher.py         # Optional Open WebUI Filter
+    └── open_webui_free_gpu_action.py      # Optional 1-click Open WebUI Action to unload GPU
 ```
 
 ## 3. Active Stack & Verified Ports
 | Service | Bind Address | Purpose / Settings |
 | :--- | :--- | :--- |
-| **Open WebUI `0.14.3`** | `127.0.0.1:3000` | Main UI (multi-user, chat, Markdown, RAG, Memory ON by default for all users with `background_review` every 5 turns, Web Search, ComfyUI images). `DATA_DIR`, `HF_HOME`, `.webui_secret_key` on `E:`, telemetry off, strict `CORS_ALLOW_ORIGIN`, background tags/follow-up/autocomplete disabled. |
-| **Caddy HTTPS Proxy** | `:8443` | `https://192.168.1.192:8443` → `127.0.0.1:3000` (state in `E:\Local-AI\data\caddy`, only port exposed to LAN). |
-| **Strata `v0.2.42`** | `127.0.0.1:8190` | `qwen4-35b-a3b-ud-iq4_xs` (`32,768` ctx, `INT8 KV`, `--kv-grow`, `--vram-reserve-mib 512`, `--resident-experts`, `--ram-keep-gib 7` + `STRATA_RESIDENT_HEADROOM_GIB=7`, `--conversation-cache-mib 0`, `--adapt-async 1`, `--spec 3`, `lazy_load: true`, `idle_unload_s: 60`, native `before_load` hook calling ComfyUI `POST /free`). |
-| **ComfyUI `0.50.0`** | `127.0.0.1:8188` | Qwen-Image 2.1 Turbo (int8) via `extra_model_paths.yaml` (`TextEncodeQwenImage21` + `QwenImage21Cache int8`). |
+| **Open WebUI `0.14.3`** | `127.0.0.1:3000` | Main UI (multi-user, chat, Markdown, RAG, Memory ON by default for all users with `background_review` every 8 turns, Web Search, ComfyUI Qwen-Image 2.1 workflow `steps=8` pre-configured in `webui.db`). `DATA_DIR`, `HF_HOME`, `.webui_secret_key` on `E:`, telemetry off, strict `CORS_ALLOW_ORIGIN`, DB `tags`/`follow_up` disabled. |
+| **Caddy HTTPS Proxy** | `:8443` | `https://192.168.1.192:8443` + `localhost`/`127.0.0.1:8443` → `127.0.0.1:3000` (`flush_interval -1`, state + `TEMP` on `E:`). |
+| **Strata `v0.2.42`** | `127.0.0.1:8190` | `qwen4-35b-a3b-ud-iq4_xs` (`32,768` ctx, `INT8 KV`, `--kv-grow`, `--vram-reserve-mib 512`, **Vision ON (CPU `strata-vision.exe` + `mmproj-BF16.gguf`)**, `--resident-experts`, `--ram-keep-gib 7`, `--conversation-cache-mib 0`, `--adapt-async 1`, `--spec 3`, `lazy_load: true`, `idle_unload_s: 60`, `LOCALAPPDATA` pinned on `E:`, native `before_load` hook calling ComfyUI `POST /free`). |
+| **ComfyUI `0.50.0`** | `127.0.0.1:8188` | Qwen-Image 2.1 Turbo (int8) via `extra_model_paths.yaml` + custom node `comfyui_unload_strata` (auto-calls Strata `POST /v1/unload` before every `/prompt`), all caches on `E:`. |
 
 ### Verified 32K Context Boundary Benchmark (Open WebUI + ComfyUI + Caddy + Desktop running)
 - **Tuned (`HeadroomGiB=7`, native `before_load` ComfyUI `/free` hook, `2,001` GPU cached experts / `97.4%` hit rate):**
@@ -68,6 +71,7 @@ E:\Local-AI\
   - **Min context warm (`34` prompt tok, `160` out):** **`83.8 tok/s`** decode (`2.62s` wall, up from `21.1 tok/s` — **4.0×**), `6.36 GiB` RAM free (`80%`), GPU `9.29/12.2 GiB`, `55°C`.
   - **Near-max context (`28,036` prompt tok, `140` out):** **`5,645.7 tok/s` prefill**, **`89.8 tok/s` decode** (`6.58s` total, up from `22.2 tok/s` / `19.66s` — **4.0×**), `3.19 GiB` RAM free (`89%`), GPU `9.30/12.2 GiB` (`2.64 GiB` free), `57°C`.
   - **Overflow (`36,023` prompt tok > `32,768`):** clean `400 invalid_request_error`, post-overflow `/v1/models` `200 OK`.
+- **Two-way GPU Switching & Vision Verified:** Vision image read (`80.9 tok/s`, CPU encoder keeps 100% VRAM for experts) → immediate Chat-to-Image (`comfyui_unload_strata` auto-unloads Strata, ComfyUI generates 1024×1024 in `25.3s`, zero OOM) → immediate Image-to-Chat (`before_load` frees ComfyUI, Strata replies at `76.5 tok/s`); `C:\Users\r4ind\AppData\Local\Strata` confirmed absent (`E:\Local-AI\data\strata_localappdata\Strata` active).
 - **Admin account note:** Admin email in `data/open-webui/webui.db` (`user` + `auth` tables) updated to `binhducnguyen2010@gmail.com`.
 
 ## 4. First-Time Setup Checklist in Open WebUI (`http://127.0.0.1:3000`)

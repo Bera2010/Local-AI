@@ -28,7 +28,7 @@ $env:TMP = $TempDir
 $env:ANONYMIZED_TELEMETRY = "false"
 $env:SCARF_NO_ANALYTICS = "true"
 $env:DO_NOT_TRACK = "true"
-$env:CORS_ALLOW_ORIGIN = "http://127.0.0.1:$Port;https://192.168.1.192:8443;https://localhost:8443"
+$env:CORS_ALLOW_ORIGIN = "http://127.0.0.1:$Port;https://192.168.1.192:8443;https://localhost:8443;https://127.0.0.1:8443"
 
 # Pre-connect to existing Strata (Qwen4-35B-A3B UD-IQ4_XS) & ComfyUI (Qwen-Image 2.1 Turbo)
 $env:ENABLE_OLLAMA_API = "false"
@@ -42,11 +42,11 @@ $env:COMFYUI_BASE_URL = "http://127.0.0.1:8188"
 $env:ENABLE_WEB_SEARCH = "true"
 $env:WEB_SEARCH_ENGINE = "duckduckgo"
 
-# Persistent Memory enabled by default for all users (auto background review every 5 turns)
+# Persistent Memory enabled by default for all users (auto background review every 8 turns)
 $env:ENABLE_MEMORIES = "true"
 $env:ENABLE_MEMORY_SYSTEM_CONTEXT = "true"
 $env:ENABLE_MEMORY_BACKGROUND_REVIEW = "true"
-$env:MEMORIES_REVIEW_INTERVAL_TURNS = "5"
+$env:MEMORIES_REVIEW_INTERVAL_TURNS = "8"
 $env:USER_PERMISSIONS_FEATURES_MEMORIES = "true"
 
 # Disable background LLM spam so single-GPU Strata stays responsive

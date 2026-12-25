@@ -8,10 +8,10 @@ $ErrorActionPreference = "Stop"
 $s = "E:\Local-AI\scripts"
 
 $services = @(
-    @{ Name = "ComfyUI";    Port = 8188; Script = "$s\start_comfyui_safe.ps1" },
-    @{ Name = "Strata";     Port = 8190; Script = "$s\start_strata.ps1" },
-    @{ Name = "Open WebUI"; Port = 3000; Script = "$s\start_open_webui.ps1" },
-    @{ Name = "Caddy LAN";  Port = 8443; Script = "$s\start_https_proxy.ps1" }
+    @{ Name = "ComfyUI";    Port = 8188; Script = "$s\start_comfyui_safe.ps1"; WaitReady = $true },
+    @{ Name = "Strata";     Port = 8190; Script = "$s\start_strata.ps1";       WaitReady = $true },
+    @{ Name = "Open WebUI"; Port = 3000; Script = "$s\start_open_webui.ps1";   WaitReady = $false },
+    @{ Name = "Caddy LAN";  Port = 8443; Script = "$s\start_https_proxy.ps1";  WaitReady = $false }
 )
 
 foreach ($svc in $services) {
@@ -21,6 +21,15 @@ foreach ($svc in $services) {
     } else {
         Write-Host "[START] $($svc.Name) (port $($svc.Port))..." -ForegroundColor Cyan
         Start-Process powershell -ArgumentList "-NoExit", "-ExecutionPolicy", "Bypass", "-File", $svc.Script
+        if ($svc.WaitReady) {
+            for ($i = 0; $i -lt 30; $i++) {
+                Start-Sleep -Milliseconds 500
+                if (Get-NetTCPConnection -LocalPort $svc.Port -State Listen -ErrorAction SilentlyContinue) {
+                    Write-Host "[READY] $($svc.Name) listening on port $($svc.Port)." -ForegroundColor Green
+                    break
+                }
+            }
+        }
     }
 }
 

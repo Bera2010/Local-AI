@@ -5,6 +5,8 @@ param(
 )
 $ErrorActionPreference = "Stop"
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$env:CAROOT = Join-Path $OutDir "mkcert_ca"
+New-Item -ItemType Directory -Force -Path $env:CAROOT | Out-Null
 
 $openssl = Get-Command openssl -ErrorAction SilentlyContinue
 $mkcert = Get-Command mkcert -ErrorAction SilentlyContinue

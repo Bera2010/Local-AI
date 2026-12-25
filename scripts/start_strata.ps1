@@ -10,9 +10,11 @@ param(
 $ErrorActionPreference = "Stop"
 
 $TempDir = "E:\Local-AI\data\temp\strata"
-New-Item -ItemType Directory -Force -Path $TempDir | Out-Null
+$LocalAppDataDir = "E:\Local-AI\data\strata_localappdata"
+New-Item -ItemType Directory -Force -Path $TempDir, $LocalAppDataDir | Out-Null
 $env:TEMP = $TempDir
 $env:TMP = $TempDir
+$env:LOCALAPPDATA = $LocalAppDataDir
 $env:STRATA_RESIDENT_HEADROOM_GIB = "$HeadroomGiB"
 
 $Py = "E:\Local-AI\runtimes\open-webui\.venv\Scripts\python.exe"
@@ -23,7 +25,7 @@ if (-not (Test-Path $Profile)) {
     throw "Strata profile not found at $Profile"
 }
 
-Write-Host "Configuring Strata: headroom=${HeadroomGiB}GiB, idle_unload=${IdleUnloadSec}s, ComfyUI auto-free before_load..." -ForegroundColor Cyan
+Write-Host "Configuring Strata: headroom=${HeadroomGiB}GiB, idle_unload=${IdleUnloadSec}s, Vision(CPU), ComfyUI auto-free before_load..." -ForegroundColor Cyan
 
 @'
 import json, sys
@@ -41,7 +43,28 @@ cfg["before_load"] = [
 ]
 cfg["before_load_ignore_failure"] = True
 cfg["before_load_timeout_s"] = 10
-cfg["env"] = {**(cfg.get("env") or {}), "STRATA_RESIDENT_HEADROOM_GIB": keep}
+cfg["user_args"] = ["--vram-reserve-mib", "512"]
+cfg["env"] = {
+    **(cfg.get("env") or {}),
+    "STRATA_RESIDENT_HEADROOM_GIB": keep,
+    "LOCALAPPDATA": r"E:\Local-AI\data\strata_localappdata",
+}
+
+vision_exe = Path(r"E:\Local-AI\runtimes\strata\q4_lite_engine\strata-vision.exe")
+mmproj = Path(r"E:\Local-AI\models\llm\Qwen4-35B-A3B-UD-IQ4_XS\mmproj-BF16.gguf")
+trunk = Path(r"E:\Local-AI\runtimes\strata\data\models\qwen4-35b-a3b\prepared\UD-IQ4_XS\trunk40-UD-IQ4_XS.gguf")
+has_vision = vision_exe.is_file() and mmproj.is_file() and trunk.is_file()
+if has_vision:
+    cfg["vision"] = {
+        "exe": str(vision_exe),
+        "mmproj": str(mmproj),
+        "model": str(trunk),
+        "gpu": False,
+        "max_tokens": 512,
+        "threads": 6,
+    }
+else:
+    cfg.pop("vision", None)
 
 for key in ("args", "args_written"):
     arr = cfg.get(key)
@@ -50,13 +73,15 @@ for key in ("args", "args_written"):
     cleaned = []
     i = 0
     while i < len(arr):
-        if arr[i] in ("--resident-experts", "--mmap-experts"):
+        if arr[i] in ("--resident-experts", "--mmap-experts", "--vision"):
             i += 1
         elif arr[i] in ("--ram-keep-gib", "--adapt-async", "--conversation-cache-mib"):
             i += 2
         else:
             cleaned.append(arr[i])
             i += 1
+    if has_vision:
+        cleaned.append("--vision")
     cleaned += ["--resident-experts", "--ram-keep-gib", keep, "--conversation-cache-mib", "0", "--adapt-async", "1"]
     cfg[key] = cleaned
 

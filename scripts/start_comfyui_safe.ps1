@@ -7,9 +7,13 @@ $PythonExe = Join-Path $PortableDir "python_embeded\python.exe"
 $MainPy = Join-Path $PortableDir "ComfyUI\main.py"
 $ExtraPaths = "E:\Local-AI\scripts\extra_model_paths.yaml"
 $TempDir = "E:\Local-AI\data\temp\comfyui"
-New-Item -ItemType Directory -Force -Path $TempDir | Out-Null
+$CacheRoot = "E:\Local-AI\data\cache\comfyui"
+New-Item -ItemType Directory -Force -Path $TempDir, "$CacheRoot\hf", "$CacheRoot\torch", "$CacheRoot\xdg" | Out-Null
 $env:TEMP = $TempDir
 $env:TMP = $TempDir
+$env:HF_HOME = "$CacheRoot\hf"
+$env:TORCH_HOME = "$CacheRoot\torch"
+$env:XDG_CACHE_HOME = "$CacheRoot\xdg"
 
 if (-not (Test-Path $PythonExe)) {
     throw "Embedded Python not found at $PythonExe"
