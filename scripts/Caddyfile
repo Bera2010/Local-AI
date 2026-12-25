@@ -1,20 +1,25 @@
-# Open WebUI HTTPS reverse proxy (LAN: https://192.168.1.192:8443)
-# Exposes ONLY Open WebUI on 127.0.0.1:3000 — never ComfyUI (8188) or Strata (8190).
+# Open WebUI HTTPS reverse proxy (LAN: https://bera.local and https://192.168.1.192, ports 443 & 8443)
+# Exposes ONLY Open WebUI (127.0.0.1:3000) and the public rootCA.crt for 1-click iPhone/Android trust setup.
+# Never exposes ComfyUI (8188), Strata (8190), or rootCA-key.pem.
 {
     auto_https off
     admin off
 }
 
-https://192.168.1.192:8443 {
+https://bera.local, https://bera.local:8443, https://192.168.1.192, https://192.168.1.192:8443, https://localhost, https://localhost:8443, https://127.0.0.1, https://127.0.0.1:8443 {
     tls E:/Local-AI/data/certs/studio.crt E:/Local-AI/data/certs/studio.key
-    reverse_proxy 127.0.0.1:3000 {
-        flush_interval -1
-    }
-}
 
-https://localhost:8443, https://127.0.0.1:8443 {
-    tls E:/Local-AI/data/certs/studio.crt E:/Local-AI/data/certs/studio.key
-    reverse_proxy 127.0.0.1:3000 {
-        flush_interval -1
+    # Public Root CA download for iPhone Safari / Android (triggers native Profile Download on iOS)
+    handle /rootCA.crt {
+        root * E:/Local-AI/data/certs/public
+        header Content-Type "application/x-x509-ca-cert"
+        header Content-Disposition "attachment; filename=LocalAI-rootCA.crt"
+        file_server
+    }
+
+    handle {
+        reverse_proxy 127.0.0.1:3000 {
+            flush_interval -1
+        }
     }
 }

@@ -30,7 +30,7 @@ function Stop-PidTree([int]$TargetPid) {
 $stuckPids = @()
 
 # 2. Stop processes listening on the 4 Local AI ports
-foreach ($port in @(3000, 8443, 8190, 8188)) {
+foreach ($port in @(3000, 443, 8443, 8190, 8188)) {
     $conns = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue
     foreach ($c in $conns) {
         $procId = [int]$c.OwningProcess

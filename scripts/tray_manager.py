@@ -35,7 +35,8 @@ UPDATE_STATE_JSON = ROOT / "data" / "reports" / "update_state.json"
 SETTINGS_FILE = RUN_DIR / "manager_settings.json"
 
 PC_URL = "http://127.0.0.1:3000"
-PHONE_URL = "https://192.168.1.192:8443"
+PHONE_URL = "https://bera.local"
+CA_URL = "https://bera.local/rootCA.crt"
 IDLE_LIMIT_SECONDS = 2 * 60 * 60  # 2 hours
 
 # Log files whose modification times indicate real inference/image generation
@@ -253,7 +254,19 @@ class TrayManager:
 
     def on_copy_phone(self, icon=None, item=None) -> None:
         _copy_to_clipboard(PHONE_URL)
-        self._notify("Đã copy link điện thoại", PHONE_URL)
+        self._notify("Đã copy link điện thoại", f"{PHONE_URL} (dự phòng: https://192.168.1.192)")
+
+    def on_copy_ca_url(self, icon=None, item=None) -> None:
+        _copy_to_clipboard(CA_URL)
+        self._notify("Đã copy link cài chứng chỉ điện thoại", f"Mở bằng Safari/Chrome trên ĐT: {CA_URL}")
+
+    def on_install_pc_cert(self, icon=None, item=None) -> None:
+        subprocess.Popen(
+            [
+                "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                "-File", str(SCRIPTS / "install_pc_cert.ps1"),
+            ]
+        )
 
     def on_free_vram(self, icon=None, item=None) -> None:
         def _worker():
@@ -371,7 +384,9 @@ class TrayManager:
             pystray.MenuItem("🔴 Tắt sạch toàn bộ (0 RAM / VRAM)", self.on_stop_all),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("🌐 Mở trên PC (127.0.0.1:3000)", self.on_open_pc, default=True),
-            pystray.MenuItem("📱 Copy link điện thoại (HTTPS LAN)", self.on_copy_phone),
+            pystray.MenuItem("📱 Copy link điện thoại (https://bera.local)", self.on_copy_phone),
+            pystray.MenuItem("📜 Copy link cài chứng chỉ ĐT (rootCA.crt)", self.on_copy_ca_url),
+            pystray.MenuItem("🔐 Cài chứng chỉ lên PC này (hết Unsafe)", self.on_install_pc_cert),
             pystray.MenuItem("🧹 Giải phóng VRAM ngay", self.on_free_vram),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem(

@@ -2,7 +2,7 @@
 
 > **For incoming AI sessions / other accounts:** Read this file first before making changes. Keep this file up to date after every milestone per [`GEMINI.md`](GEMINI.md).
 
-**Last updated:** 2026-12-25 18:02 (+07:00)
+**Last updated:** 2026-12-25 18:14 (+07:00)
 **Repo:** `E:\Local-AI` (local Git, branch `main`)
 **Workspace rules:** Single-agent sequential work. **Strictly drive `E:` only** — no Docker Desktop/WSL2, no `C:` caches/temp/models.
 
@@ -36,7 +36,7 @@ E:\Local-AI\
 │   ├── strata\                  # Strata v0.2.42 control + q4_lite_engine (CUDA 13) + prepared pack/MTP
 │   └── tools\                   # caddy.exe (v2.11.9), mkcert.exe (v1.4.4), uv.exe (0.14.0)
 ├── data\
-│   ├── certs\                   # studio.crt, studio.key (valid until 2029-03-25)
+│   ├── certs\                   # studio.{crt,key} (bera.local + IP, valid until 2029-03-25), mkcert_ca/, public/rootCA.crt
 │   ├── open-webui\              # Open WebUI SQLite DB, ChromaDB, uploads, hf_cache
 │   ├── caddy\                   # Caddy state on E:
 │   ├── logs\                    # Rotated headless service logs (comfyui, strata, open_webui, caddy)
@@ -61,7 +61,8 @@ E:\Local-AI\
     ├── start_https_proxy.ps1    # LAN HTTPS :8443 -> 127.0.0.1:3000 (TEMP + state on E:)
     ├── Caddyfile                # :8443 proxy with flush_interval -1 for SSE streaming
     ├── extra_model_paths.yaml
-    ├── generate_local_cert.ps1  # mkcert CAROOT pinned on E:
+    ├── generate_local_cert.ps1  # mkcert CAROOT pinned on E:, issues bera.local + exports public/rootCA.crt
+    ├── install_pc_cert.ps1      # 1-click installs E:\...\mkcert_ca\rootCA.pem into Windows Trusted Root store
     ├── ow_hooks\sitecustomize.py          # Auto-unloads Strata before ComfyUI + in-process Vietnamese Edge-TTS/gTTS (`edge://local`)
     ├── open_webui_office_tool.py          # Active Workspace Tool (`office_files`): Create & Edit Word/Excel + Create PowerPoint (.pptx)
     ├── open_webui_default_guard_filter.py # Active Global Filter: auto-enables `office_files` + 32K overflow safety net
@@ -74,7 +75,7 @@ E:\Local-AI\
 | Service | Bind Address | Purpose / Settings |
 | :--- | :--- | :--- |
 | **Open WebUI `0.14.3`** | `127.0.0.1:3000` | Main UI (`vi-VN` default locale + 4 Vietnamese prompt cards, `enable_signup=false` admin-managed accounts, **Word/Excel/PowerPoint Tool (`office_files`) ON by default**, **Vietnamese Voice STT (`faster-whisper small` int8 CPU, 0 VRAM) & TTS (Edge-TTS `vi-VN-HoaiMyNeural`/`NamMinhNeural` + gTTS fallback, 0 VRAM)**, **Hybrid Search RAG (BM25+Semantic)**, **Web Search 5 results + `yt-dlp` YouTube**, **Native Auto-Compact** (`16K`/`20K`) + **32K Guard**, Memory ON by default, ComfyUI Qwen-Image 2.1 **Create & Edit** `steps=8`). |
-| **Caddy HTTPS Proxy** | `:8443` | `https://192.168.1.192:8443` + `localhost`/`127.0.0.1:8443` → `127.0.0.1:3000` (`flush_interval -1`, state + `TEMP` on `E:`). |
+| **Caddy HTTPS Proxy** | `:443`, `:8443` | `https://bera.local` (and `192.168.1.192` / `localhost` / `:8443`) → `127.0.0.1:3000` (`flush_interval -1`, state + `TEMP` on `E:`, serves public `/rootCA.crt` for iPhone/Android trust setup). |
 | **Strata `v0.2.42`** | `127.0.0.1:8190` | `qwen4-35b-a3b-ud-iq4_xs` (`32,768` ctx, `INT8 KV`, `--kv-grow`, `--vram-reserve-mib 512`, **Vision ON (CPU `strata-vision.exe` + `mmproj-BF16.gguf`)**, `--resident-experts`, `--ram-keep-gib 7`, `--conversation-cache-mib 0`, `--adapt-async 1`, `--spec 3`, `lazy_load: true`, `idle_unload_s: 60`, `LOCALAPPDATA` pinned on `E:`, native `before_load` hook calling ComfyUI `POST /free`). |
 | **ComfyUI `0.50.0`** | `127.0.0.1:8188` | Qwen-Image 2.1 Turbo (int8) via `extra_model_paths.yaml` + custom node `comfyui_unload_strata` (auto-calls Strata `POST /v1/unload` before every `/prompt`), all caches on `E:`. |
 

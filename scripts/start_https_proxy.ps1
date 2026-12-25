@@ -21,5 +21,5 @@ $env:XDG_CONFIG_HOME = $CaddyData
 $env:TEMP = $TempDir
 $env:TMP = $TempDir
 
-Write-Host "Starting Caddy HTTPS proxy at https://192.168.1.192:8443 -> http://127.0.0.1:3000 (Open WebUI) ..." -ForegroundColor Cyan
+Write-Host "Starting Caddy HTTPS proxy at https://bera.local (and :8443) -> http://127.0.0.1:3000 (Open WebUI) ..." -ForegroundColor Cyan
 & $CaddyExe run --config $Caddyfile --adapter caddyfile

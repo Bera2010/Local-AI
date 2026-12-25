@@ -92,13 +92,13 @@ for ($i = 0; $i -lt 90; $i++) {
 $modeLabel = if ($ChatOnly) { "Chi Chat (Nhe RAM)" } else { "Full (Chat + Anh)" }
 if ($ready) {
     Write-Host "[OK] Local AI san sang ($modeLabel)!" -ForegroundColor Green
-    Write-Host "  PC:    http://127.0.0.1:3000" -ForegroundColor Green
-    Write-Host "  Phone: https://192.168.1.192:8443" -ForegroundColor Green
+    Write-Host "  PC:    https://bera.local  (hoac http://127.0.0.1:3000)" -ForegroundColor Green
+    Write-Host "  Phone: https://bera.local  (hoac https://192.168.1.192)" -ForegroundColor Green
     if ($OpenBrowser) {
         Start-Process "http://127.0.0.1:3000"
     }
     if ($Notify) {
-        & "$ScriptDir\notify_toast.ps1" -Title "Local AI da san sang ($modeLabel)" -Message "PC: http://127.0.0.1:3000 | Phone: https://192.168.1.192:8443"
+        & "$ScriptDir\notify_toast.ps1" -Title "Local AI da san sang ($modeLabel)" -Message "PC & Dien thoai: https://bera.local"
     }
 } else {
     Write-Host "[WARN] Open WebUI chua kip phan hoi /health sau 45s. Kiem tra log tai $LogDir" -ForegroundColor Yellow

@@ -29,7 +29,7 @@ $env:PYTHONPATH = "E:\Local-AI\scripts\ow_hooks"
 $env:ANONYMIZED_TELEMETRY = "false"
 $env:SCARF_NO_ANALYTICS = "true"
 $env:DO_NOT_TRACK = "true"
-$env:CORS_ALLOW_ORIGIN = "http://127.0.0.1:$Port;https://192.168.1.192:8443;https://localhost:8443;https://127.0.0.1:8443"
+$env:CORS_ALLOW_ORIGIN = "http://127.0.0.1:$Port;https://bera.local;https://bera.local:8443;https://192.168.1.192;https://192.168.1.192:8443;https://localhost;https://localhost:8443;https://127.0.0.1;https://127.0.0.1:8443"
 
 # Pre-connect to existing Strata (Qwen4-35B-A3B UD-IQ4_XS) & ComfyUI (Qwen-Image 2.1 Turbo)
 $env:ENABLE_OLLAMA_API = "false"

@@ -1,12 +1,14 @@
 # Generates a local HTTPS certificate for LAN access (e.g. https://192.168.1.192:8443)
 param(
     [string]$LanIp = "192.168.1.192",
+    [string]$HostName = "bera.local",
     [string]$OutDir = "E:\Local-AI\data\certs"
 )
 $ErrorActionPreference = "Stop"
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $env:CAROOT = Join-Path $OutDir "mkcert_ca"
-New-Item -ItemType Directory -Force -Path $env:CAROOT | Out-Null
+$PubDir = Join-Path $OutDir "public"
+New-Item -ItemType Directory -Force -Path $env:CAROOT, $PubDir | Out-Null
 
 $openssl = Get-Command openssl -ErrorAction SilentlyContinue
 $mkcert = Get-Command mkcert -ErrorAction SilentlyContinue
@@ -16,9 +18,12 @@ if (-not $mkcert -and (Test-Path "E:\Local-AI\runtimes\tools\mkcert.exe")) {
 
 if ($mkcert) {
     $mkExe = if ($mkcert.Source) { $mkcert.Source } else { $mkcert.FullName }
-    Write-Host "Using mkcert ($mkExe) to generate trusted LAN certificate..." -ForegroundColor Cyan
-    & $mkExe -cert-file "$OutDir\studio.crt" -key-file "$OutDir\studio.key" localhost 127.0.0.1 $LanIp
-    Write-Host "Saved: $OutDir\studio.crt and $OutDir\studio.key" -ForegroundColor Green
+    Write-Host "Using mkcert ($mkExe) to generate trusted LAN certificate ($HostName, $LanIp)..." -ForegroundColor Cyan
+    & $mkExe -cert-file "$OutDir\studio.crt" -key-file "$OutDir\studio.key" $HostName localhost 127.0.0.1 $LanIp
+    if (Test-Path "$env:CAROOT\rootCA.pem") {
+        Copy-Item -Force "$env:CAROOT\rootCA.pem" "$PubDir\rootCA.crt"
+    }
+    Write-Host "Saved: $OutDir\studio.crt, $OutDir\studio.key, and public $PubDir\rootCA.crt" -ForegroundColor Green
     exit 0
 }
 
