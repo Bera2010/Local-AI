@@ -48,6 +48,7 @@ cfg["user_args"] = ["--vram-reserve-mib", "512"]
 cfg["env"] = {
     **(cfg.get("env") or {}),
     "STRATA_RESIDENT_HEADROOM_GIB": keep,
+    "STRATA_RESIDENT_PIN": "0",
     "LOCALAPPDATA": r"E:\Local-AI\data\strata_localappdata",
 }
 
