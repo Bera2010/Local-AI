@@ -1,0 +1,202 @@
+from __future__ import annotations
+
+import io
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from app.config import get_settings
+from app.db import connect, init_db
+from app.main import create_app
+from app.security.auth import set_credential
+from app.worker.backends.mock_backend import MockInferenceBackend
+from app.worker.runner import run_once
+
+
+@pytest.fixture()
+def studio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    data_dir = tmp_path / "data"
+    models_dir = tmp_path / "models"
+    monkeypatch.setenv("DATA_DIR", str(data_dir))
+    monkeypatch.setenv("MODELS_DIR", str(models_dir))
+    monkeypatch.setenv("INFERENCE_BACKEND", "mock")
+    monkeypatch.setenv("COOKIE_SECURE", "false")
+    monkeypatch.setenv("CSRF_SECRET", "test-secret-key-for-smoke-tests")
+    get_settings.cache_clear()
+
+    settings = get_settings()
+    settings.ensure_dirs()
+    init_db(settings)
+
+    conn = connect(settings)
+    try:
+        set_credential(conn, "admin", "admin-pass-123")
+        set_credential(conn, "user", "user-pass-123")
+    finally:
+        conn.close()
+
+    app = create_app()
+    yield app, settings
+    get_settings.cache_clear()
+
+
+def _login_user(client: TestClient, passcode: str = "user-pass-123") -> str:
+    r = client.get("/api/auth/csrf")
+    assert r.status_code == 200
+    pre_csrf = r.json()["csrf_token"]
+    lr = client.post(
+        "/api/auth/login",
+        json={"passcode": passcode},
+        headers={"X-CSRF-Token": pre_csrf},
+    )
+    assert lr.status_code == 200, lr.text
+    return lr.json()["csrf_token"]
+
+
+def _login_admin(client: TestClient, password: str = "admin-pass-123") -> str:
+    r = client.get("/api/auth/csrf")
+    assert r.status_code == 200
+    pre_csrf = r.json()["csrf_token"]
+    lr = client.post(
+        "/api/auth/admin/login",
+        json={"password": password},
+        headers={"X-CSRF-Token": pre_csrf},
+    )
+    assert lr.status_code == 200, lr.text
+    return lr.json()["csrf_token"]
+
+
+def test_full_mock_lifecycle_and_isolation(studio):
+    app, settings = studio
+    client_a = TestClient(app)
+    client_b = TestClient(app)
+
+    # 1. Health & auth gate
+    h = client_a.get("/api/health")
+    assert h.status_code == 200
+    assert h.json()["mock_mode"] is True
+    assert client_a.get("/api/jobs").status_code == 401
+
+    # 2. Login user A & submit job
+    csrf_a = _login_user(client_a)
+    jr = client_a.post(
+        "/api/jobs",
+        json={"prompt": "a cozy cabin in the snow", "width": 512, "height": 512, "steps": 2},
+        headers={"X-CSRF-Token": csrf_a},
+    )
+    assert jr.status_code == 201, jr.text
+    job_id = jr.json()["id"]
+    assert jr.json()["status"] == "QUEUED"
+
+    # 3. Cross-session isolation: user B cannot see user A's job
+    csrf_b = _login_user(client_b)
+    assert client_b.get(f"/api/jobs/{job_id}").status_code == 404
+    assert client_b.delete(f"/api/jobs/{job_id}", headers={"X-CSRF-Token": csrf_b}).status_code == 404
+
+    # 4. Worker processes job with mock backend
+    worked = run_once(settings, MockInferenceBackend(step_delay_sec=0.0))
+    assert worked is True
+
+    detail = client_a.get(f"/api/jobs/{job_id}")
+    assert detail.status_code == 200
+    assert detail.json()["status"] == "SUCCEEDED"
+
+    # 5. Output & thumb download with hardened headers
+    out = client_a.get(f"/api/jobs/{job_id}/output?download=1")
+    assert out.status_code == 200
+    assert out.headers["x-content-type-options"] == "nosniff"
+    assert out.headers["cache-control"] == "no-store"
+    assert out.content.startswith(b"\x89PNG")
+
+    thumb = client_a.get(f"/api/jobs/{job_id}/thumb")
+    assert thumb.status_code == 200
+    assert thumb.headers["content-type"] == "image/webp"
+
+    # 6. Delete job scrubs files
+    dr = client_a.delete(f"/api/jobs/{job_id}", headers={"X-CSRF-Token": csrf_a})
+    assert dr.status_code == 200
+    assert client_a.get(f"/api/jobs/{job_id}").status_code == 404
+    assert not (settings.outputs_dir / f"{job_id}.png").exists()
+    assert not (settings.thumbs_dir / f"{job_id}.webp").exists()
+
+
+def test_cancel_queued_job_and_upload_validator(studio):
+    app, _settings = studio
+    client = TestClient(app)
+    csrf = _login_user(client)
+
+    jr = client.post(
+        "/api/jobs",
+        json={"prompt": "cancel me", "width": 512, "height": 512, "steps": 2},
+        headers={"X-CSRF-Token": csrf},
+    )
+    job_id = jr.json()["id"]
+    cr = client.post(f"/api/jobs/{job_id}/cancel", headers={"X-CSRF-Token": csrf})
+    assert cr.status_code == 200
+    assert cr.json()["status"] == "CANCELLED"
+
+    # Valid PNG upload
+    buf = io.BytesIO()
+    Image.new("RGB", (128, 128), (10, 20, 30)).save(buf, format="PNG")
+    ok = client.post(
+        "/api/jobs/validate-upload",
+        files={"file": ("test.png", buf.getvalue(), "image/png")},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert ok.status_code == 200
+    assert ok.json()["ok"] is True
+
+    # Invalid bytes rejected
+    bad = client.post(
+        "/api/jobs/validate-upload",
+        files={"file": ("bad.png", b"not-an-image", "image/png")},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert bad.status_code in (415, 422)
+
+
+def test_admin_stepup_and_invite_flow(studio):
+    app, _settings = studio
+    admin = TestClient(app)
+    csrf = _login_admin(admin)
+
+    # Blocked before step-up
+    r_denied = admin.post(
+        "/api/admin/invites",
+        json={"label": "guest-1", "max_uses": 1},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r_denied.status_code == 403
+    assert r_denied.json()["error"]["code"] == "ADMIN_STEPUP_REQUIRED"
+
+    # Step-up succeeds
+    su = admin.post(
+        "/api/admin/step-up",
+        json={"password": "admin-pass-123"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert su.status_code == 200
+
+    # Create invite & backup DB
+    inv = admin.post(
+        "/api/admin/invites",
+        json={"label": "phone-lan", "max_uses": 1},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert inv.status_code == 201
+    invite_code = inv.json()["code"]
+
+    bk = admin.post("/api/admin/db/backup", headers={"X-CSRF-Token": csrf})
+    assert bk.status_code == 201
+
+    # Guest logs in using invite code
+    guest = TestClient(app)
+    gcsrf = guest.get("/api/auth/csrf").json()["csrf_token"]
+    gl = guest.post(
+        "/api/auth/login",
+        json={"invite_code": invite_code},
+        headers={"X-CSRF-Token": gcsrf},
+    )
+    assert gl.status_code == 200

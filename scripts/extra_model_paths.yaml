@@ -1,0 +1,6 @@
+# Centralized model paths for ComfyUI Portable 0.50.0 (Qwen-Image 2.1)
+local_ai_studio:
+    base_path: E:/Local-AI/models
+    diffusion_models: diffusion_models
+    text_encoders: text_encoders
+    vae: vae

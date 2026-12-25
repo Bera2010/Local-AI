@@ -1,0 +1,41 @@
+# Secrets & local environment
+.env
+*.key
+*.crt
+*.pfx
+*.pem
+
+# Python virtual environment & caches
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+
+# Frontend dependencies & build output
+frontend/node_modules/
+frontend/dist/
+
+# Runtime data, database, storage, logs, backups, certs
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Large local runtimes, archives, and model weights
+runtimes/
+models/
+*.7z
+*.zip
+*.tar.gz
+*.safetensors
+*.gguf
+*.bin
+*.pt
+*.pth
+*.onnx
+
+# OS / Editor noise
+.DS_Store
+Thumbs.db
+*.log
