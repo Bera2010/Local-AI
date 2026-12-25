@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { apiFetch } from '../api/client'
+import { useEffect, useRef, useState } from 'react'
+import { apiFetch, getCsrfToken } from '../api/client'
 
 interface ChatMsg {
   id?: number
@@ -17,6 +17,7 @@ export function ChatView() {
   const [reasoning, setReasoning] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const scrollRef = useRef<HTMLDivElement | null>(null)
 
   async function refresh() {
     try {
@@ -35,21 +36,84 @@ export function ChatView() {
     refresh()
   }, [])
 
+  useEffect(() => {
+    const el = scrollRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [messages])
+
   async function send(e?: React.FormEvent) {
     e?.preventDefault()
     const text = input.trim()
     if (!text || busy) return
     setErr('')
     setBusy(true)
+    setInput('')
+
+    const backendLabel = status?.backend || 'strata'
+    setMessages((prev) => [
+      ...prev,
+      { role: 'user', content: text },
+      { role: 'assistant', content: '', backend: backendLabel },
+    ])
+
     try {
-      await apiFetch('/api/chat', {
+      const res = await fetch('/api/chat/stream', {
         method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': getCsrfToken(),
+        },
         body: JSON.stringify({ message: text, reasoning }),
       })
-      setInput('')
+
+      if (!res.ok || !res.body) {
+        let msg = `Request failed (${res.status})`
+        try {
+          const data = await res.json()
+          msg = data?.error?.message || msg
+        } catch {
+          // ignore
+        }
+        throw new Error(msg)
+      }
+
+      const reader = res.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        const parts = buffer.split('\n\n')
+        buffer = parts.pop() || ''
+
+        for (const part of parts) {
+          const line = part.trim()
+          if (!line.startsWith('data:')) continue
+          try {
+            const evt = JSON.parse(line.slice(5).trim())
+            if (evt.delta) {
+              setMessages((prev) => {
+                if (prev.length === 0) return prev
+                const copy = prev.slice()
+                const last = copy[copy.length - 1]
+                copy[copy.length - 1] = { ...last, content: last.content + evt.delta }
+                return copy
+              })
+            } else if (evt.error) {
+              setErr(evt.error)
+            }
+          } catch {
+            // ignore malformed chunk
+          }
+        }
+      }
       await refresh()
     } catch (ex: any) {
       setErr(ex.message || 'Failed to send message')
+      await refresh()
     } finally {
       setBusy(false)
     }
@@ -99,6 +163,7 @@ export function ChatView() {
       )}
 
       <div
+        ref={scrollRef}
         style={{
           background: 'var(--bg)',
           border: '1px solid var(--border)',
@@ -129,7 +194,7 @@ export function ChatView() {
               <div className="muted" style={{ marginBottom: 4 }}>
                 {m.role === 'user' ? 'You' : `Assistant (${m.backend || 'mock'})`}
               </div>
-              {m.content}
+              {m.content || (busy && i === messages.length - 1 ? '...' : '')}
             </div>
           ))
         )}
@@ -154,7 +219,7 @@ export function ChatView() {
             XHigh reasoning mode (slower)
           </label>
           <button type="submit" disabled={busy || !input.trim()}>
-            {busy ? 'Thinking...' : 'Send'}
+            {busy ? 'Streaming...' : 'Send'}
           </button>
         </div>
       </form>

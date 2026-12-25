@@ -77,6 +77,7 @@ Authoritative doc: [`docs/final_stack_decisions.md`](docs/final_stack_decisions.
   - Chat `""`/`"   "`/`4001` chars → `422`; `1` char → `200`; `4000` chars → `200` (`2.37s`).
   - Image prompt/width/height/steps/upload min/max → all `422` out-of-range, `200` at bounds.
   - Strata `16,384` ctx: `23` tok (`1.05s`), `12,030` tok (`4.06s`, `56°C`, `10.0/12.2 GiB` VRAM, `8.92 GiB` RAM free), `22,023` tok → clean `400` with no crash.
+- [x] **Chat SSE token streaming (`POST /api/chat/stream`) enabled & live-verified** (`29` chunks streamed live, TTFT `1.12s`, total `1.44s`; `ChatView.tsx` auto-scrolls & renders tokens live; RAM watchdog adjusted to `1.5 GiB` steady-state floor for Strata `--resident-experts`; `pytest` **8/8 passed**).
 - [x] Chat UX updated: **Enter to send**, **Shift+Enter for newline** (`ChatView.tsx`, commit `9e1c8ed`).
 
 ## 4. Not Yet Done / Next Steps

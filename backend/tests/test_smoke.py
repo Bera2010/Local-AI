@@ -331,3 +331,20 @@ def test_input_min_max_boundaries(studio):
         files={"file": ("small.png", buf.getvalue(), "image/png")},
         headers=hdr,
     ).status_code == 422
+
+
+def test_chat_sse_streaming(studio):
+    app, _settings = studio
+    client = TestClient(app)
+    csrf = _login_user(client)
+    r = client.post(
+        "/api/chat/stream",
+        json={"message": "stream test", "reasoning": False},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r.status_code == 200
+    assert "text/event-stream" in r.headers["content-type"]
+    assert '"delta":' in r.text
+    assert '"done": true' in r.text
+    hist = client.get("/api/chat").json()["messages"]
+    assert len(hist) == 2 and "MOCK CHAT" in hist[1]["content"]

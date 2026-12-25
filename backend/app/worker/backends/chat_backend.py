@@ -1,15 +1,16 @@
 from __future__ import annotations
 
-from typing import Protocol
+import json
+from typing import Iterator, Protocol
 
 import httpx
 
 from app.config import Settings, get_settings
 from app.telemetry import get_ram_stats
 
-MIN_START_RAM_GIB = 7.5
-STOP_RAM_GIB = 4.0
-STOP_COMMIT_GIB = 0.75
+MIN_START_RAM_GIB = 4.0
+STOP_RAM_GIB = 1.5
+STOP_COMMIT_GIB = 0.5
 
 
 def check_chat_memory_gate(starting: bool = True) -> tuple[bool, str | None]:
@@ -37,6 +38,8 @@ class ChatBackend(Protocol):
 
     def reply(self, messages: list[dict[str, str]], reasoning: bool = False) -> str: ...
 
+    def stream_reply(self, messages: list[dict[str, str]], reasoning: bool = False) -> Iterator[str]: ...
+
 
 class MockChatBackend:
     name = "mock"
@@ -50,6 +53,11 @@ class MockChatBackend:
             "Enable ENABLE_CHAT_PHASE15=true with Strata on 127.0.0.1:8190 for real replies."
         )
 
+    def stream_reply(self, messages: list[dict[str, str]], reasoning: bool = False) -> Iterator[str]:
+        full = self.reply(messages, reasoning=reasoning)
+        for token in full.split(" "):
+            yield token + " "
+
 
 class StrataChatBackend:
     """OpenAI-compatible client for loopback Strata server (Qwen4-35B-A3B UD-IQ4_XS)."""
@@ -60,19 +68,45 @@ class StrataChatBackend:
         self.settings = settings or get_settings()
         self.base_url = self.settings.chat_backend_url.rstrip("/")
 
-    def reply(self, messages: list[dict[str, str]], reasoning: bool = False) -> str:
-        payload: dict = {
+    def _payload(self, messages: list[dict[str, str]], reasoning: bool, stream: bool) -> dict:
+        return {
             "model": "qwen4-35b-a3b-ud-iq4_xs",
             "messages": messages,
             "temperature": 0.6 if reasoning else 0.7,
             "reasoning_effort": "xhigh" if reasoning else "low",
-            "stream": False,
+            "stream": stream,
         }
+
+    def reply(self, messages: list[dict[str, str]], reasoning: bool = False) -> str:
+        payload = self._payload(messages, reasoning=reasoning, stream=False)
         with httpx.Client(base_url=self.base_url, timeout=300.0) as client:
             resp = client.post("/v1/chat/completions", json=payload)
             resp.raise_for_status()
             data = resp.json()
         return data["choices"][0]["message"]["content"]
+
+    def stream_reply(self, messages: list[dict[str, str]], reasoning: bool = False) -> Iterator[str]:
+        payload = self._payload(messages, reasoning=reasoning, stream=True)
+        with httpx.Client(base_url=self.base_url, timeout=300.0) as client:
+            with client.stream("POST", "/v1/chat/completions", json=payload) as resp:
+                resp.raise_for_status()
+                for line in resp.iter_lines():
+                    if not line or not line.startswith("data:"):
+                        continue
+                    raw = line[5:].strip()
+                    if raw == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(raw)
+                    except json.JSONDecodeError:
+                        continue
+                    choices = chunk.get("choices") or []
+                    if not choices:
+                        continue
+                    delta = choices[0].get("delta") or {}
+                    text = delta.get("content")
+                    if text:
+                        yield text
 
 
 def build_chat_backend(settings: Settings | None = None) -> ChatBackend:
