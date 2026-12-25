@@ -2,7 +2,7 @@
 
 > **For incoming AI sessions / other accounts:** Read this file first before making changes. Keep this file up to date after every milestone per [`GEMINI.md`](GEMINI.md).
 
-**Last updated:** 2026-12-25 22:47 (+07:00)
+**Last updated:** 2026-12-25 23:10 (+07:00)
 **Repo:** `E:\Local-AI` → `https://github.com/Bera2010/Local-AI` (branch `main` = **128K official**, branch `ctx-64k` = **64K baseline** at `50b8826`)
 **Workspace rules:** Single-agent sequential work. **Strictly drive `E:` only** — no Docker Desktop/WSL2, no `C:` caches/temp/models.
 
@@ -57,7 +57,9 @@ E:\Local-AI\
     ├── install_management.ps1   # Creates Start Menu + E:\Local-AI\Shortcuts\ + Weekly Task Scheduler job
     ├── notify_toast.ps1         # Zero-dependency Windows notification helper
     ├── start_comfyui_safe.ps1   # Loopback 127.0.0.1:8188 (HF/Torch/XDG caches + TEMP on E:)
-    ├── start_strata.ps1         # Loopback 127.0.0.1:8190 (Vision CPU, LOCALAPPDATA on E:, ComfyUI before_load)
+    ├── start_strata.ps1         # Loopback 127.0.0.1:8190 (128K k8v4, HeadroomGiB=8, Vision CPU, LOCALAPPDATA on E:, ComfyUI before_load)
+    ├── before_strata_load.py    # Strata before_load hook: calls ComfyUI /free and waits for VRAM + Windows Commit release
+    ├── setup_pagefile_e.ps1     # 1-click Admin helper to add 24-32 GiB E:\pagefile.sys (raises Windows Commit Limit to ~64-72 GiB)
     ├── start_open_webui.ps1     # Loopback 127.0.0.1:3000 (pre-wired to Strata + ComfyUI + DDG + Memory ON)
     ├── start_https_proxy.ps1    # LAN HTTPS :8443 -> 127.0.0.1:3000 (TEMP + state on E:)
     ├── Caddyfile                # :8443 proxy with flush_interval -1 for SSE streaming
@@ -76,7 +78,7 @@ E:\Local-AI\
 | :--- | :--- | :--- |
 | **Open WebUI `0.14.3`** | `127.0.0.1:3000` | Main UI (`vi-VN` default locale + 4 Vietnamese prompt cards, `enable_signup=false` admin-managed accounts, **Word/Excel/PowerPoint Tool (`office_files`) ON by default**, **Vietnamese Voice STT (`faster-whisper small` int8 CPU, 0 VRAM) & TTS (Edge-TTS `vi-VN-HoaiMyNeural`/`NamMinhNeural` + gTTS fallback, 0 VRAM)**, **Hybrid Search RAG (BM25+Semantic)**, **Web Search 5 results + `yt-dlp` YouTube**, **Native Auto-Compact** (`90K`/`105K`) + **128K Guard**, Memory ON by default, ComfyUI Qwen-Image 2.1 **Create & Edit** `steps=8`). |
 | **Caddy HTTPS Proxy** | `:443`, `:8443` | `https://bera.local` (and `192.168.1.192` / `localhost` / `:8443`) → `127.0.0.1:3000` (`flush_interval -1`, state + `TEMP` on `E:`, serves public `/rootCA.crt` for iPhone/Android trust setup). |
-| **Strata `v0.2.42`** | `127.0.0.1:8190` | `qwen4-35b-a3b-ud-iq4_xs` (`131,072` ctx / 128K, `--kv k8v4`, `--kv-grow`, auto KV-spill `--kv-resident 16384`, `--vram-reserve-mib 512`, **Vision ON (CPU `strata-vision.exe` + `mmproj-BF16.gguf`)**, `--resident-experts`, `--ram-keep-gib 7`, `--conversation-cache-mib 0`, `--adapt-async 1`, `--spec 3`, `lazy_load: true`, `idle_unload_s: 60`, `LOCALAPPDATA` pinned on `E:`, native `before_load` hook calling ComfyUI `POST /free`). |
+| **Strata `v0.2.42`** | `127.0.0.1:8190` | `qwen4-35b-a3b-ud-iq4_xs` (`131,072` ctx / 128K, `--kv k8v4`, `--kv-grow`, auto KV-spill `--kv-resident 16384`, `--vram-reserve-mib 512`, **Vision ON (CPU `strata-vision.exe` + `mmproj-BF16.gguf`)**, `--resident-experts`, `--ram-keep-gib 8`, `--conversation-cache-mib 0`, `--adapt-async 1`, `--spec 3`, `lazy_load: true`, `idle_unload_s: 60`, `LOCALAPPDATA` pinned on `E:`, native `before_load` hook `before_strata_load.py` calling ComfyUI `POST /free` + settling VRAM/Commit). |
 | **ComfyUI `0.50.0`** | `127.0.0.1:8188` | Qwen-Image 2.1 Turbo (int8) via `extra_model_paths.yaml` + custom node `comfyui_unload_strata` (auto-calls Strata `POST /v1/unload` before every `/prompt`), all caches on `E:`. |
 
 ### Verified 128K Context Boundary & Multimodal Benchmark (Strata `--max-context 131072 --kv k8v4 --kv-grow`, Vision CPU ON)
@@ -84,7 +86,10 @@ E:\Local-AI\
   - **Min context warm (`43` prompt tok, `160` out):** **`147.1 tok/s` decode** (`1.32s` wall), `8.21 GiB` RAM free (`74%`), GPU `10.74/11.94 GiB`, `62°C`.
   - **Mid 60K + 2-Needle Recall (`59,205` prompt tok, `91` out):** **`4,559 tok/s` prefill** (`12.99s` TTFT), **`123.8 tok/s` decode** (`13.71s` total), **100% exact recall** (`ORBIT-64K-BERA`, `791.5 MHz`), `8.07 GiB` RAM free (`74%`), GPU `10.74/11.94 GiB`, `64°C`.
   - **Near-max 128K + 2-Needle Recall (`118,349` prompt tok, `93` out):** **`4,347 tok/s` prefill** (`27.23s` TTFT), **`125.5 tok/s` decode** (`27.96s` total), **100% exact recall** of both top & middle hidden facts (`GALAXY-128K-BERA`, `932.8 MHz`), `7.91 GiB` RAM free (`75%`), GPU `10.74/11.94 GiB`, `65°C`.
-  - **Overflow (`138,558` prompt tok > `131,072`):** clean `400 invalid_request_error` (`0.08s`), post-overflow `/v1/models` `200 OK`, clean `/v1/unload` back to `24.71 GiB` RAM free / `0.79 GiB` VRAM. *(When host RAM is busy with heavy apps, Strata keeps `7 GiB` headroom and transparently spills cold experts to `E:` NVMe.)*
+  - **Overflow (`138,558` prompt tok > `131,072`):** clean `400 invalid_request_error` (`0.08s`), post-overflow `/v1/models` `200 OK`, clean `/v1/unload` back to `24.71 GiB` RAM free / `0.79 GiB` VRAM.
+- **Full-Stack Stress Test (`ComfyUI 8-step Image Gen` → Immediate `Strata 128K` Handoff, `HeadroomGiB=8` + `before_strata_load.py`, all 4 services live):**
+  - **ComfyUI Qwen-Image 2.1 (8 steps):** `11.24s` (`9.40 GiB` VRAM peak) → **Immediate Strata 128K handoff:** **PASS** (0 `page-locking refused` / `[pinned-memory-exhausted]`, `5.59 GiB` page-locked experts + `3,297` GPU slots + `91.9–99.2%` VRAM KV hit rate).
+  - **Full-Stack 128K speeds right after ComfyUI:** Min warm `83.3 tok/s` (`5.79 GiB` RAM free), **60K** `3,559 tok/s` prefill / `75.6 tok/s` decode (`100%` needle recall), **118K** `4,056 tok/s` prefill / `66.5 tok/s` decode (`100%` needle recall, `57°C`). Optional: run `scripts/setup_pagefile_e.ps1` once (Admin + reboot) to expand Windows Commit Limit from `~38 GiB` to `~64–72 GiB`.
 - **Multimodal & Office E2E Verified (`5/5` PASS via live Open WebUI APIs):**
   1. **Excel (`.xlsx` multi-sheet):** uploaded via `/api/v1/files/` → extracted & summed accurately (`$61,400`, `BERA-2026`).
   2. **Word (`.docx` headings + table):** uploaded via `/api/v1/files/` → extracted table values accurately (`LOTUS-99`, `192.168.1.192:8443`).

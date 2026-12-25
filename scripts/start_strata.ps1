@@ -3,7 +3,7 @@
 # Automatically runs ComfyUI POST /free via Strata's native `before_load` hook before loading Qwen4,
 # freeing ComfyUI's RAM+VRAM so hot experts fit in RAM+VRAM while cold experts stream from E: NVMe.
 param(
-    [int]$HeadroomGiB = 7,
+    [int]$HeadroomGiB = 8,
     [int]$IdleUnloadSec = 60,
     [int]$MaxContext = 131072,
     [string]$KvMode = "k8v4",
@@ -39,12 +39,11 @@ cfg = json.loads(p.read_text(encoding="utf-8"))
 cfg["idle_unload_s"] = idle_s
 cfg["lazy_load"] = True
 cfg["before_load"] = [
-    "curl.exe", "-sf", "-X", "POST", "http://127.0.0.1:8188/free",
-    "-H", "Content-Type: application/json",
-    "-d", json.dumps({"unload_models": True, "free_memory": True}),
+    r"E:\Local-AI\runtimes\open-webui\.venv\Scripts\python.exe",
+    r"E:\Local-AI\scripts\before_strata_load.py",
 ]
 cfg["before_load_ignore_failure"] = True
-cfg["before_load_timeout_s"] = 10
+cfg["before_load_timeout_s"] = 12
 cfg["user_args"] = ["--vram-reserve-mib", "512"]
 cfg["env"] = {
     **(cfg.get("env") or {}),
