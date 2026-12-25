@@ -148,33 +148,93 @@ def search_duckduckgo(query: str, max_results: int = 5, timeout: float = 10.0) -
     return results
 
 
-def browse_for_query(user_message: str, max_results: int = 5, fetch_top: int = 2) -> tuple[str, list[dict[str, str]]]:
-    """Search the web or fetch pasted URLs, returning a compact context block + citation list."""
+_JS_BLOCK_MARKERS = (
+    "enable javascript",
+    "javascript is required",
+    "please turn on javascript",
+    "javascript must be enabled",
+    "just a moment...",
+    "checking your browser",
+    "access denied",
+    "please enable cookies",
+)
+
+_TRIVIAL_GREETING_RE = re.compile(
+    r"^(hi|hello|hey|yo|ok|okay|thanks|thank you|chào|xin chào|alo|test|ping)[\s!?.]*$",
+    re.IGNORECASE,
+)
+
+
+def should_auto_web(user_message: str) -> bool:
+    text = (user_message or "").strip()
+    if not text or len(text) < 4:
+        return False
+    if text.lower().startswith("/remember "):
+        return False
+    if _TRIVIAL_GREETING_RE.match(text):
+        return False
+    return True
+
+
+def _looks_incomplete(excerpt: str) -> bool:
+    low = (excerpt or "").lower()
+    if len(low.strip()) < 180:
+        return True
+    return any(m in low for m in _JS_BLOCK_MARKERS)
+
+
+def browse_for_query(
+    user_message: str,
+    max_results: int = 5,
+    fetch_top: int = 2,
+) -> tuple[str, list[dict[str, str]], bool]:
+    """Search the web or fetch pasted URLs.
+
+    Returns (context_block, citations, suggest_browser_use).
+    """
     urls = URL_RE.findall(user_message or "")
     sources: list[WebSource] = []
+    suggest_browser = False
 
     if urls:
         for u in urls[:2]:
             page = fetch_page(u)
             if page:
                 sources.append(page)
+                if _looks_incomplete(page.excerpt):
+                    suggest_browser = True
+            else:
+                suggest_browser = True
 
-    if not sources:
+    if not sources and not urls:
         search_q = user_message.strip()
         if search_q.lower().startswith("/web "):
             search_q = search_q[5:].strip()
         sources = search_duckduckgo(search_q, max_results=max_results)
-        for src in sources[:fetch_top]:
-            page = fetch_page(src.url, timeout=7.0)
-            if page and page.excerpt:
-                src.excerpt = page.excerpt
+        if not sources:
+            suggest_browser = True
+        else:
+            readable = 0
+            for src in sources[:fetch_top]:
+                page = fetch_page(src.url, timeout=7.0)
+                if page and page.excerpt:
+                    src.excerpt = page.excerpt
+                    if not _looks_incomplete(page.excerpt):
+                        readable += 1
+            if readable == 0:
+                suggest_browser = True
 
     if not sources:
-        return "", []
+        return "", [], True
 
     lines = [
         "[Live Web Research Results — cite sources using [1], [2], etc. and prefer these up-to-date facts over stale training data:]"
     ]
+    if suggest_browser:
+        lines.append(
+            "[Note: Fast HTML fetch could not extract full content from one or more pages (possible JavaScript/dynamic rendering). "
+            "If details are missing, briefly note that the user can enable 'Browser-Use' mode to read the full page in Chrome.]"
+        )
     citations: list[dict[str, str]] = []
     for idx, s in enumerate(sources, 1):
         citations.append({"index": str(idx), "title": s.title, "url": s.url})
@@ -184,7 +244,7 @@ def browse_for_query(user_message: str, max_results: int = 5, fetch_top: int = 2
         if s.excerpt:
             lines.append(f"Page excerpt:\n{s.excerpt[:1800]}")
         lines.append("")
-    return "\n".join(lines), citations
+    return "\n".join(lines), citations, suggest_browser
 
 
 def _find_local_browser_exe() -> str | None:

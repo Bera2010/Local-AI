@@ -40,21 +40,22 @@ class MemoryDistillRequest(BaseModel):
 
 
 @router.get("")
-def get_memories(q: str | None = None, limit: int = 50, _ctx: AuthContext = Depends(require_session)):
+def get_memories(q: str | None = None, limit: int = 50, ctx: AuthContext = Depends(require_session)):
     conn = connect()
     try:
-        items = list_observations(conn, query=q, limit=limit)
+        items = list_observations(conn, owner_key=ctx.owner_key, query=q, limit=limit)
     finally:
         conn.close()
-    return {"memories": items}
+    return {"memories": items, "owner_key": ctx.owner_key}
 
 
 @router.post("")
-def create_memory(payload: MemoryCreateRequest, _ctx: AuthContext = Depends(require_session)):
+def create_memory(payload: MemoryCreateRequest, ctx: AuthContext = Depends(require_session)):
     conn = connect()
     try:
         item = add_observation(
             conn,
+            owner_key=ctx.owner_key,
             title=payload.title,
             facts=payload.facts,
             category=payload.category,
@@ -67,11 +68,12 @@ def create_memory(payload: MemoryCreateRequest, _ctx: AuthContext = Depends(requ
 
 
 @router.patch("/{obs_id}")
-def patch_memory(obs_id: str, payload: MemoryUpdateRequest, _ctx: AuthContext = Depends(require_session)):
+def patch_memory(obs_id: str, payload: MemoryUpdateRequest, ctx: AuthContext = Depends(require_session)):
     conn = connect()
     try:
         updated = update_observation(
             conn,
+            owner_key=ctx.owner_key,
             obs_id=obs_id,
             title=payload.title,
             facts=payload.facts,
@@ -87,10 +89,10 @@ def patch_memory(obs_id: str, payload: MemoryUpdateRequest, _ctx: AuthContext = 
 
 
 @router.delete("/{obs_id}")
-def remove_memory(obs_id: str, _ctx: AuthContext = Depends(require_session)):
+def remove_memory(obs_id: str, ctx: AuthContext = Depends(require_session)):
     conn = connect()
     try:
-        ok = delete_observation(conn, obs_id)
+        ok = delete_observation(conn, owner_key=ctx.owner_key, obs_id=obs_id)
     finally:
         conn.close()
     if not ok:
@@ -100,17 +102,17 @@ def remove_memory(obs_id: str, _ctx: AuthContext = Depends(require_session)):
 
 @router.post("/distill")
 def distill_conversation(payload: MemoryDistillRequest, ctx: AuthContext = Depends(require_session)):
-    """claude-mem style distillation: extract atomic observations from a conversation."""
+    """claude-mem style distillation scoped strictly to caller's owner_key."""
     settings = get_settings()
     conn = connect(settings)
     try:
         rows = conn.execute(
             """
             SELECT role, content FROM chat_messages
-            WHERE session_id = ? AND conversation_id = ? AND image_job_id IS NULL
+            WHERE owner_key = ? AND conversation_id = ? AND image_job_id IS NULL
             ORDER BY id DESC LIMIT 20
             """,
-            (ctx.session_id, payload.conversation_id),
+            (ctx.owner_key, payload.conversation_id),
         ).fetchall()
     finally:
         conn.close()
@@ -139,6 +141,7 @@ def distill_conversation(payload: MemoryDistillRequest, ctx: AuthContext = Depen
             saved.append(
                 add_observation(
                     conn,
+                    owner_key=ctx.owner_key,
                     title=obs["title"],
                     facts=obs["facts"],
                     category=obs["category"],

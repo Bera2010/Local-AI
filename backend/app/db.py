@@ -58,6 +58,36 @@ def init_db(settings: Settings | None = None) -> None:
 
 
 def _migrate_chat_columns(conn: sqlite3.Connection) -> None:
+    sess_cols = {r[1] for r in conn.execute("PRAGMA table_info(sessions)").fetchall()}
+    if "owner_key" not in sess_cols:
+        conn.execute("ALTER TABLE sessions ADD COLUMN owner_key TEXT NOT NULL DEFAULT ''")
+        conn.execute(
+            """
+            UPDATE sessions
+            SET owner_key = CASE
+                WHEN role = 'admin' THEN 'admin'
+                WHEN invite_id IS NOT NULL THEN 'invite:' || invite_id
+                ELSE 'session:' || id
+            END
+            WHERE owner_key = ''
+            """
+        )
+
+    conv_cols = {r[1] for r in conn.execute("PRAGMA table_info(chat_conversations)").fetchall()}
+    if "owner_key" not in conv_cols:
+        conn.execute("ALTER TABLE chat_conversations ADD COLUMN owner_key TEXT NOT NULL DEFAULT ''")
+        conn.execute(
+            """
+            UPDATE chat_conversations
+            SET owner_key = COALESCE(
+                (SELECT s.owner_key FROM sessions s WHERE s.id = chat_conversations.session_id),
+                'session:' || session_id
+            )
+            WHERE owner_key = ''
+            """
+        )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_chat_conv_owner ON chat_conversations(owner_key, updated_at DESC)")
+
     cols = {r[1] for r in conn.execute("PRAGMA table_info(chat_messages)").fetchall()}
     if "conversation_id" not in cols:
         conn.execute("ALTER TABLE chat_messages ADD COLUMN conversation_id TEXT")
@@ -65,7 +95,20 @@ def _migrate_chat_columns(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE chat_messages ADD COLUMN reasoning_content TEXT NOT NULL DEFAULT ''")
     if "image_job_id" not in cols:
         conn.execute("ALTER TABLE chat_messages ADD COLUMN image_job_id TEXT")
+    if "owner_key" not in cols:
+        conn.execute("ALTER TABLE chat_messages ADD COLUMN owner_key TEXT NOT NULL DEFAULT ''")
+        conn.execute(
+            """
+            UPDATE chat_messages
+            SET owner_key = COALESCE(
+                (SELECT s.owner_key FROM sessions s WHERE s.id = chat_messages.session_id),
+                'session:' || session_id
+            )
+            WHERE owner_key = ''
+            """
+        )
     conn.execute("CREATE INDEX IF NOT EXISTS idx_chat_messages_conv ON chat_messages(conversation_id, id ASC)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_chat_messages_owner ON chat_messages(owner_key, id ASC)")
 
 
 def _seed_models(conn: sqlite3.Connection) -> None:

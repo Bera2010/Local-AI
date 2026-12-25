@@ -454,3 +454,72 @@ def test_memory_fts5_private_redaction_and_ssrf_guard(studio):
     assert r.status_code == 200
     assert r.json()["memory_saved"] is not None
     assert client.delete(f"/api/memory/{mid}", headers=hdr).status_code == 200
+
+
+def test_auto_web_and_browser_use_suggestion():
+    from app.web_tools import _looks_incomplete, should_auto_web
+
+    assert should_auto_web("hi") is False
+    assert should_auto_web("/remember my cat is Miu") is False
+    assert should_auto_web("What is the latest Python release?") is True
+    assert _looks_incomplete("Please enable JavaScript to continue.") is True
+    assert _looks_incomplete("short") is True
+    assert _looks_incomplete("A" * 260) is False
+
+
+def test_user_isolation_memory_and_chat_history(studio):
+    app, _settings = studio
+    admin_pc = TestClient(app)
+    admin_phone = TestClient(app)
+    invite_client = TestClient(app)
+    passcode_client = TestClient(app)
+
+    csrf_a1 = _login_admin(admin_pc)
+    hdr_a1 = {"X-CSRF-Token": csrf_a1}
+
+    # Admin creates an invite + saves private memory & chat
+    assert admin_pc.post("/api/admin/step-up", json={"password": "admin-pass-123"}, headers=hdr_a1).status_code == 200
+    inv_code = admin_pc.post(
+        "/api/admin/invites",
+        json={"label": "friend-1", "max_uses": 2},
+        headers=hdr_a1,
+    ).json()["code"]
+
+    am = admin_pc.post(
+        "/api/memory",
+        json={"title": "Admin Secret", "facts": "Admin prefers dark theme", "pinned": True},
+        headers=hdr_a1,
+    )
+    assert am.status_code == 200
+    admin_mem_id = am.json()["id"]
+    ac = admin_pc.post("/api/chat", json={"message": "Admin private chat"}, headers=hdr_a1)
+    assert ac.status_code == 200
+
+    # Admin logging in from a second device (phone) shares Admin's own memory & conversations
+    _login_admin(admin_phone)
+    assert any(m["id"] == admin_mem_id for m in admin_phone.get("/api/memory").json()["memories"])
+    assert len(admin_phone.get("/api/chat/conversations").json()["conversations"]) == 1
+
+    # Invite user logs in -> sees ZERO of Admin's memory or chat, cannot delete Admin's memory
+    g_pre = invite_client.get("/api/auth/csrf").json()["csrf_token"]
+    g_csrf = invite_client.post(
+        "/api/auth/login", json={"invite_code": inv_code}, headers={"X-CSRF-Token": g_pre}
+    ).json()["csrf_token"]
+    hdr_g = {"X-CSRF-Token": g_csrf}
+    assert invite_client.get("/api/memory").json()["memories"] == []
+    assert invite_client.get("/api/chat/conversations").json()["conversations"] == []
+    assert invite_client.delete(f"/api/memory/{admin_mem_id}", headers=hdr_g).status_code == 404
+
+    # Invite user creates own memory -> Admin does NOT see it
+    gm = invite_client.post(
+        "/api/memory",
+        json={"title": "Guest Pref", "facts": "Guest likes green tea", "pinned": True},
+        headers=hdr_g,
+    )
+    assert gm.status_code == 200
+    assert all(m["id"] != gm.json()["id"] for m in admin_pc.get("/api/memory").json()["memories"])
+
+    # Shared passcode user sees neither Admin nor Invite data
+    _login_user(passcode_client)
+    assert passcode_client.get("/api/memory").json()["memories"] == []
+    assert passcode_client.get("/api/chat/conversations").json()["conversations"] == []

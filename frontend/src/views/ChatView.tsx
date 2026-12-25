@@ -24,6 +24,9 @@ interface ChatMsg {
   pending_status?: string
   sources?: { index: string; title: string; url: string }[]
   memory_saved?: string | null
+  suggest_browser_use?: boolean
+  browser_hint?: string
+  origin_prompt?: string
 }
 
 interface TextAttachment {
@@ -49,11 +52,10 @@ export function ChatView() {
   const [messages, setMessages] = useState<ChatMsg[]>([])
   const [input, setInput] = useState('')
   const [reasoning, setReasoning] = useState(false)
-  const [useWeb, setUseWeb] = useState(false)
   const [useBrowser, setUseBrowser] = useState(false)
-  const [useMemory, setUseMemory] = useState(true)
   const [showMemory, setShowMemory] = useState(false)
   const [imageMode, setImageMode] = useState(false)
+  const [browserSuggestion, setBrowserSuggestion] = useState<{ hint: string; prompt: string } | null>(null)
   const [showInstructions, setShowInstructions] = useState(false)
   const [systemPrompt, setSystemPrompt] = useState('')
   const [sidebarOpen, setSidebarOpen] = useState(true)
@@ -263,6 +265,7 @@ export function ChatView() {
 
   async function streamTurn(payload: Record<string, any>, optimisticUserText?: string) {
     setErr('')
+    setBrowserSuggestion(null)
     setBusy(true)
     const backendLabel = status?.backend || 'strata'
 
@@ -326,7 +329,15 @@ export function ChatView() {
           try {
             const evt = JSON.parse(line.slice(5).trim())
             if (evt.conversation_id) convIdFromStream = evt.conversation_id
-            if (evt.sources || evt.memory_saved) {
+            if (evt.sources || evt.memory_saved || evt.suggest_browser_use) {
+              if (evt.suggest_browser_use) {
+                setBrowserSuggestion({
+                  hint:
+                    evt.browser_hint ||
+                    'Tra cứu Web nhanh không lấy đủ nội dung. Bật Browser-Use để AI tự mở Chrome đọc trực tiếp.',
+                  prompt: (payload.message as string) || '',
+                })
+              }
               setMessages((prev) => {
                 if (prev.length === 0) return prev
                 const copy = prev.slice()
@@ -335,6 +346,9 @@ export function ChatView() {
                   ...last,
                   sources: evt.sources || last.sources,
                   memory_saved: evt.memory_saved || last.memory_saved,
+                  suggest_browser_use: evt.suggest_browser_use ?? last.suggest_browser_use,
+                  browser_hint: evt.browser_hint || last.browser_hint,
+                  origin_prompt: (payload.message as string) || last.origin_prompt,
                 }
                 return copy
               })
@@ -410,15 +424,32 @@ export function ChatView() {
       {
         message: text,
         reasoning,
-        use_web: useWeb,
+        use_web: true,
         use_browser: useBrowser,
-        use_memory: useMemory,
+        use_memory: true,
         conversation_id: activeConvId,
         system_prompt: systemPrompt || undefined,
         attachment_name: textAtt?.filename,
         attachment_text: textAtt?.text,
       },
       displayText,
+    )
+  }
+
+  async function retryWithBrowserUse(promptText: string) {
+    if (busy || !promptText) return
+    setUseBrowser(true)
+    await streamTurn(
+      {
+        message: promptText,
+        reasoning,
+        use_web: true,
+        use_browser: true,
+        use_memory: true,
+        conversation_id: activeConvId,
+        system_prompt: systemPrompt || undefined,
+      },
+      `[Browser-Use] ${promptText}`,
     )
   }
 
@@ -604,6 +635,27 @@ export function ChatView() {
                   </div>
                 )}
 
+                {m.suggest_browser_use && (
+                  <div className="browser-hint-box">
+                    <span>💡 {m.browser_hint || 'Web nhanh không lấy đủ dữ liệu. Bật Browser-Use để AI tự mở Chrome đọc trang.'}</span>
+                    {!busy && (
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => {
+                          if (m.origin_prompt) {
+                            void retryWithBrowserUse(m.origin_prompt)
+                          } else {
+                            setUseBrowser(true)
+                          }
+                        }}
+                      >
+                        🧭 Bật Browser-Use & thử lại
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 {m.reasoning_content && (
                   <details className="thinking-box">
                     <summary>Thinking / Reasoning</summary>
@@ -638,6 +690,30 @@ export function ChatView() {
             ))
           )}
         </div>
+
+        {browserSuggestion && !busy && (
+          <div className="browser-hint-box">
+            <span>💡 {browserSuggestion.hint}</span>
+            <div className="row" style={{ gap: 6 }}>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  const p = browserSuggestion.prompt
+                  setBrowserSuggestion(null)
+                  if (p) {
+                    void retryWithBrowserUse(p)
+                  } else {
+                    setUseBrowser(true)
+                  }
+                }}
+              >
+                🧭 Bật Browser-Use & thử lại
+              </button>
+              <button type="button" className="icon-btn" onClick={() => setBrowserSuggestion(null)}>×</button>
+            </div>
+          </div>
+        )}
 
         {attachment && (
           <div className="att-pill">
@@ -683,18 +759,9 @@ export function ChatView() {
               </button>
               <button
                 type="button"
-                className={`secondary ${useWeb ? 'tab active' : ''}`}
-                disabled={busy}
-                onClick={() => { setUseWeb((v) => !v); if (!useWeb) setUseBrowser(false) }}
-                title="Fast web search + page reader"
-              >
-                🌐 {useWeb ? 'Web: ON' : 'Web'}
-              </button>
-              <button
-                type="button"
                 className={`secondary ${useBrowser ? 'tab active' : ''}`}
                 disabled={busy}
-                onClick={() => { setUseBrowser((v) => !v); if (!useBrowser) setUseWeb(false) }}
+                onClick={() => setUseBrowser((v) => !v)}
                 title="Autonomous Chrome agent via browser-use (or type /browse <task>)"
               >
                 🧭 {useBrowser ? 'Browser-Use: ON' : 'Browser-Use'}
@@ -708,15 +775,6 @@ export function ChatView() {
               >
                 🎨 {imageMode ? 'Image: ON' : 'Image'}
               </button>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 5, margin: 0, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={useMemory}
-                  onChange={(e) => setUseMemory(e.target.checked)}
-                  style={{ width: 'auto' }}
-                />
-                Memory
-              </label>
               <label style={{ display: 'flex', alignItems: 'center', gap: 5, margin: 0, cursor: 'pointer' }}>
                 <input
                   type="checkbox"

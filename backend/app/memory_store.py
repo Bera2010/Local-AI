@@ -28,6 +28,7 @@ def init_memory_schema(conn: sqlite3.Connection) -> None:
         """
         CREATE TABLE IF NOT EXISTS memory_observations (
             id TEXT PRIMARY KEY,
+            owner_key TEXT NOT NULL DEFAULT 'admin',
             title TEXT NOT NULL,
             category TEXT NOT NULL DEFAULT 'fact' CHECK (category IN ('preference', 'fact', 'decision', 'project', 'note')),
             facts TEXT NOT NULL,
@@ -48,10 +49,15 @@ def init_memory_schema(conn: sqlite3.Connection) -> None:
         );
         """
     )
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(memory_observations)").fetchall()}
+    if "owner_key" not in cols:
+        conn.execute("ALTER TABLE memory_observations ADD COLUMN owner_key TEXT NOT NULL DEFAULT 'admin'")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_mem_obs_owner ON memory_observations(owner_key, pinned DESC, updated_at DESC)")
 
 
 def add_observation(
     conn: sqlite3.Connection,
+    owner_key: str,
     title: str,
     facts: str,
     category: str = "fact",
@@ -64,10 +70,10 @@ def add_observation(
     clean_concepts = strip_private(concepts)[:300]
     cat = category if category in ("preference", "fact", "decision", "project", "note") else "fact"
 
-    # Avoid exact duplicate facts
+    # Deduplicate only within the same owner_key
     existing = conn.execute(
-        "SELECT * FROM memory_observations WHERE lower(trim(facts)) = lower(trim(?)) LIMIT 1",
-        (clean_facts,),
+        "SELECT * FROM memory_observations WHERE owner_key = ? AND lower(trim(facts)) = lower(trim(?)) LIMIT 1",
+        (owner_key, clean_facts),
     ).fetchone()
     if existing:
         if pinned and not existing["pinned"]:
@@ -83,10 +89,10 @@ def add_observation(
     conn.execute(
         """
         INSERT INTO memory_observations (
-            id, title, category, facts, concepts, pinned, source_conversation_id, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            id, owner_key, title, category, facts, concepts, pinned, source_conversation_id, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        (obs_id, clean_title, cat, clean_facts, clean_concepts, 1 if pinned else 0, source_conversation_id, now, now),
+        (obs_id, owner_key, clean_title, cat, clean_facts, clean_concepts, 1 if pinned else 0, source_conversation_id, now, now),
     )
     conn.execute(
         "INSERT INTO memory_observations_fts (obs_id, title, facts, concepts) VALUES (?, ?, ?, ?)",
@@ -97,6 +103,7 @@ def add_observation(
 
 def update_observation(
     conn: sqlite3.Connection,
+    owner_key: str,
     obs_id: str,
     title: str | None = None,
     facts: str | None = None,
@@ -104,7 +111,10 @@ def update_observation(
     concepts: str | None = None,
     pinned: bool | None = None,
 ) -> dict[str, Any] | None:
-    row = conn.execute("SELECT * FROM memory_observations WHERE id = ?", (obs_id,)).fetchone()
+    row = conn.execute(
+        "SELECT * FROM memory_observations WHERE id = ? AND owner_key = ?",
+        (obs_id, owner_key),
+    ).fetchone()
     if not row:
         return None
     new_title = strip_private(title)[:120] if title is not None else row["title"]
@@ -118,9 +128,9 @@ def update_observation(
         """
         UPDATE memory_observations
         SET title = ?, category = ?, facts = ?, concepts = ?, pinned = ?, updated_at = ?
-        WHERE id = ?
+        WHERE id = ? AND owner_key = ?
         """,
-        (new_title, new_cat, new_facts, new_concepts, new_pinned, now, obs_id),
+        (new_title, new_cat, new_facts, new_concepts, new_pinned, now, obs_id, owner_key),
     )
     conn.execute("DELETE FROM memory_observations_fts WHERE obs_id = ?", (obs_id,))
     conn.execute(
@@ -130,19 +140,30 @@ def update_observation(
     return dict(conn.execute("SELECT * FROM memory_observations WHERE id = ?", (obs_id,)).fetchone())
 
 
-def delete_observation(conn: sqlite3.Connection, obs_id: str) -> bool:
+def delete_observation(conn: sqlite3.Connection, owner_key: str, obs_id: str) -> bool:
+    row = conn.execute(
+        "SELECT id FROM memory_observations WHERE id = ? AND owner_key = ?",
+        (obs_id, owner_key),
+    ).fetchone()
+    if not row:
+        return False
     conn.execute("DELETE FROM memory_observations_fts WHERE obs_id = ?", (obs_id,))
-    cur = conn.execute("DELETE FROM memory_observations WHERE id = ?", (obs_id,))
+    cur = conn.execute("DELETE FROM memory_observations WHERE id = ? AND owner_key = ?", (obs_id, owner_key))
     return cur.rowcount > 0
 
 
-def list_observations(conn: sqlite3.Connection, query: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+def list_observations(
+    conn: sqlite3.Connection,
+    owner_key: str,
+    query: str | None = None,
+    limit: int = 50,
+) -> list[dict[str, Any]]:
     limit = max(1, min(100, limit))
     q = (query or "").strip()
     if not q:
         rows = conn.execute(
-            "SELECT * FROM memory_observations ORDER BY pinned DESC, updated_at DESC LIMIT ?",
-            (limit,),
+            "SELECT * FROM memory_observations WHERE owner_key = ? ORDER BY pinned DESC, updated_at DESC LIMIT ?",
+            (owner_key, limit),
         ).fetchall()
         return [dict(r) for r in rows]
 
@@ -156,11 +177,11 @@ def list_observations(conn: sqlite3.Connection, query: str | None = None, limit:
             SELECT m.*
             FROM memory_observations_fts f
             JOIN memory_observations m ON m.id = f.obs_id
-            WHERE memory_observations_fts MATCH ?
+            WHERE m.owner_key = ? AND memory_observations_fts MATCH ?
             ORDER BY m.pinned DESC, bm25(memory_observations_fts) ASC
             LIMIT ?
             """,
-            (fts_query, limit),
+            (owner_key, fts_query, limit),
         ).fetchall()
         return [dict(r) for r in rows]
     except sqlite3.OperationalError:
@@ -168,23 +189,28 @@ def list_observations(conn: sqlite3.Connection, query: str | None = None, limit:
         rows = conn.execute(
             """
             SELECT * FROM memory_observations
-            WHERE title LIKE ? OR facts LIKE ? OR concepts LIKE ?
+            WHERE owner_key = ? AND (title LIKE ? OR facts LIKE ? OR concepts LIKE ?)
             ORDER BY pinned DESC, updated_at DESC LIMIT ?
             """,
-            (like, like, like, limit),
+            (owner_key, like, like, like, limit),
         ).fetchall()
         return [dict(r) for r in rows]
 
 
-def build_progressive_memory_block(conn: sqlite3.Connection, user_message: str) -> tuple[str, list[dict[str, Any]]]:
-    """Progressive disclosure (claude-mem style): pinned core + top-5 FTS5 matches."""
+def build_progressive_memory_block(
+    conn: sqlite3.Connection,
+    owner_key: str,
+    user_message: str,
+) -> tuple[str, list[dict[str, Any]]]:
+    """Progressive disclosure (claude-mem style) scoped strictly to owner_key."""
     pinned = [
         dict(r)
         for r in conn.execute(
-            "SELECT * FROM memory_observations WHERE pinned = 1 ORDER BY updated_at DESC LIMIT 8"
+            "SELECT * FROM memory_observations WHERE owner_key = ? AND pinned = 1 ORDER BY updated_at DESC LIMIT 8",
+            (owner_key,),
         ).fetchall()
     ]
-    matched = list_observations(conn, query=user_message, limit=5)
+    matched = list_observations(conn, owner_key=owner_key, query=user_message, limit=5)
 
     seen: set[str] = set()
     selected: list[dict[str, Any]] = []
@@ -207,6 +233,7 @@ def build_progressive_memory_block(conn: sqlite3.Connection, user_message: str) 
 
 def auto_capture_from_user_message(
     conn: sqlite3.Connection,
+    owner_key: str,
     user_message: str,
     conversation_id: str | None = None,
 ) -> dict[str, Any] | None:
@@ -220,6 +247,7 @@ def auto_capture_from_user_message(
             title = (m.group(1).strip()[:60] if m.groups() else fact[:60])
             return add_observation(
                 conn,
+                owner_key=owner_key,
                 title=title,
                 facts=fact,
                 category=cat,

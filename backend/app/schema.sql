@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY,
     token_hash TEXT NOT NULL UNIQUE,
     role TEXT NOT NULL CHECK (role IN ('user', 'admin')),
+    owner_key TEXT NOT NULL DEFAULT 'user:session',
     csrf_token TEXT NOT NULL,
     invite_id TEXT REFERENCES invites(id) ON DELETE SET NULL,
     admin_stepup_until TEXT,
@@ -133,6 +134,7 @@ CREATE TABLE IF NOT EXISTS audit_events (
 CREATE TABLE IF NOT EXISTS chat_conversations (
     id TEXT PRIMARY KEY,
     session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    owner_key TEXT NOT NULL DEFAULT 'admin',
     title TEXT NOT NULL DEFAULT 'New Chat',
     system_prompt TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
@@ -144,6 +146,7 @@ CREATE INDEX IF NOT EXISTS idx_chat_conv_session ON chat_conversations(session_i
 CREATE TABLE IF NOT EXISTS chat_messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    owner_key TEXT NOT NULL DEFAULT 'admin',
     conversation_id TEXT REFERENCES chat_conversations(id) ON DELETE CASCADE,
     role TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'system')),
     content TEXT NOT NULL,

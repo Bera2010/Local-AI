@@ -20,7 +20,7 @@ from app.memory_store import (
 from app.safety import check_prompt_safety
 from app.security.deps import AuthContext, require_session
 from app.telemetry import get_ram_stats
-from app.web_tools import browse_for_query, run_browser_use_agent
+from app.web_tools import browse_for_query, run_browser_use_agent, should_auto_web
 from app.worker.backends.chat_backend import (
     MIN_START_RAM_GIB,
     STOP_COMMIT_GIB,
@@ -54,7 +54,7 @@ class ConversationUpdateRequest(BaseModel):
 class ChatSendRequest(BaseModel):
     message: str = Field(default="", max_length=4000)
     reasoning: bool = False
-    use_web: bool = False
+    use_web: bool = True
     use_browser: bool = False
     use_memory: bool = True
     conversation_id: str | None = None
@@ -79,6 +79,7 @@ def _auto_title(text: str) -> str:
 def _ensure_conversation(
     conn,
     session_id: str,
+    owner_key: str,
     conv_id: str | None,
     title_hint: str,
     system_prompt: str | None = None,
@@ -86,8 +87,8 @@ def _ensure_conversation(
     now = utcnow_iso()
     if conv_id:
         row = conn.execute(
-            "SELECT * FROM chat_conversations WHERE id = ? AND session_id = ?",
-            (conv_id, session_id),
+            "SELECT * FROM chat_conversations WHERE id = ? AND owner_key = ?",
+            (conv_id, owner_key),
         ).fetchone()
         if row:
             if system_prompt is not None and system_prompt != row["system_prompt"]:
@@ -103,10 +104,10 @@ def _ensure_conversation(
     sp = (system_prompt or "").strip()
     conn.execute(
         """
-        INSERT INTO chat_conversations (id, session_id, title, system_prompt, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO chat_conversations (id, session_id, owner_key, title, system_prompt, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
         """,
-        (new_id, session_id, title, sp, now, now),
+        (new_id, session_id, owner_key, title, sp, now, now),
     )
     return dict(conn.execute("SELECT * FROM chat_conversations WHERE id = ?", (new_id,)).fetchone())
 
@@ -118,8 +119,8 @@ def chat_status(ctx: AuthContext = Depends(require_session)):
     try:
         state = conn.execute("SELECT gpu_mode, gaming_mode_enabled FROM system_state WHERE id = 1").fetchone()
         msg_count = conn.execute(
-            "SELECT COUNT(*) FROM chat_messages WHERE session_id = ?",
-            (ctx.session_id,),
+            "SELECT COUNT(*) FROM chat_messages WHERE owner_key = ?",
+            (ctx.owner_key,),
         ).fetchone()[0]
     finally:
         conn.close()
@@ -158,11 +159,11 @@ def list_conversations(ctx: AuthContext = Depends(require_session)):
             """
             SELECT id, title, system_prompt, created_at, updated_at
             FROM chat_conversations
-            WHERE session_id = ?
+            WHERE owner_key = ?
             ORDER BY updated_at DESC
             LIMIT 100
             """,
-            (ctx.session_id,),
+            (ctx.owner_key,),
         ).fetchall()
     finally:
         conn.close()
@@ -173,7 +174,7 @@ def list_conversations(ctx: AuthContext = Depends(require_session)):
 def create_conversation(payload: ConversationCreateRequest, ctx: AuthContext = Depends(require_session)):
     conn = connect()
     try:
-        conv = _ensure_conversation(conn, ctx.session_id, None, payload.title, payload.system_prompt)
+        conv = _ensure_conversation(conn, ctx.session_id, ctx.owner_key, None, payload.title, payload.system_prompt)
     finally:
         conn.close()
     return conv
@@ -184,8 +185,8 @@ def update_conversation(conv_id: str, payload: ConversationUpdateRequest, ctx: A
     conn = connect()
     try:
         row = conn.execute(
-            "SELECT * FROM chat_conversations WHERE id = ? AND session_id = ?",
-            (conv_id, ctx.session_id),
+            "SELECT * FROM chat_conversations WHERE id = ? AND owner_key = ?",
+            (conv_id, ctx.owner_key),
         ).fetchone()
         if not row:
             return api_error(404, "NOT_FOUND", "Conversation not found.")
@@ -206,8 +207,8 @@ def delete_conversation(conv_id: str, ctx: AuthContext = Depends(require_session
     conn = connect()
     try:
         cur = conn.execute(
-            "DELETE FROM chat_conversations WHERE id = ? AND session_id = ?",
-            (conv_id, ctx.session_id),
+            "DELETE FROM chat_conversations WHERE id = ? AND owner_key = ?",
+            (conv_id, ctx.owner_key),
         )
         if cur.rowcount == 0:
             return api_error(404, "NOT_FOUND", "Conversation not found.")
@@ -227,11 +228,11 @@ def get_history(limit: int = 80, conversation_id: str | None = None, ctx: AuthCo
                 SELECT id, conversation_id, role, content, reasoning_content, image_job_id,
                        reasoning_enabled, backend, created_at
                 FROM chat_messages
-                WHERE session_id = ? AND conversation_id = ?
+                WHERE owner_key = ? AND conversation_id = ?
                 ORDER BY id DESC
                 LIMIT ?
                 """,
-                (ctx.session_id, conversation_id, limit),
+                (ctx.owner_key, conversation_id, limit),
             ).fetchall()
         else:
             rows = conn.execute(
@@ -239,11 +240,11 @@ def get_history(limit: int = 80, conversation_id: str | None = None, ctx: AuthCo
                 SELECT id, conversation_id, role, content, reasoning_content, image_job_id,
                        reasoning_enabled, backend, created_at
                 FROM chat_messages
-                WHERE session_id = ?
+                WHERE owner_key = ?
                 ORDER BY id DESC
                 LIMIT ?
                 """,
-                (ctx.session_id, limit),
+                (ctx.owner_key, limit),
             ).fetchall()
     finally:
         conn.close()
@@ -256,11 +257,11 @@ def clear_history(conversation_id: str | None = None, ctx: AuthContext = Depends
     try:
         if conversation_id:
             cur = conn.execute(
-                "DELETE FROM chat_messages WHERE session_id = ? AND conversation_id = ?",
-                (ctx.session_id, conversation_id),
+                "DELETE FROM chat_messages WHERE owner_key = ? AND conversation_id = ?",
+                (ctx.owner_key, conversation_id),
             )
         else:
-            cur = conn.execute("DELETE FROM chat_messages WHERE session_id = ?", (ctx.session_id,))
+            cur = conn.execute("DELETE FROM chat_messages WHERE owner_key = ?", (ctx.owner_key,))
     finally:
         conn.close()
     return {"ok": True, "deleted": cur.rowcount}
@@ -316,21 +317,21 @@ async def extract_file(
 def attach_job_to_chat(payload: AttachJobRequest, ctx: AuthContext = Depends(require_session)):
     conn = connect()
     try:
-        conv = _ensure_conversation(conn, ctx.session_id, payload.conversation_id, f"/img {payload.prompt}")
+        conv = _ensure_conversation(conn, ctx.session_id, ctx.owner_key, payload.conversation_id, f"/img {payload.prompt}")
         now = utcnow_iso()
         conn.execute(
             """
-            INSERT INTO chat_messages (session_id, conversation_id, role, content, backend, created_at)
-            VALUES (?, ?, 'user', ?, 'comfyui', ?)
+            INSERT INTO chat_messages (session_id, owner_key, conversation_id, role, content, backend, created_at)
+            VALUES (?, ?, ?, 'user', ?, 'comfyui', ?)
             """,
-            (ctx.session_id, conv["id"], f"/img {payload.prompt}", now),
+            (ctx.session_id, ctx.owner_key, conv["id"], f"/img {payload.prompt}", now),
         )
         conn.execute(
             """
-            INSERT INTO chat_messages (session_id, conversation_id, role, content, image_job_id, backend, created_at)
-            VALUES (?, ?, 'assistant', ?, ?, 'comfyui', ?)
+            INSERT INTO chat_messages (session_id, owner_key, conversation_id, role, content, image_job_id, backend, created_at)
+            VALUES (?, ?, ?, 'assistant', ?, ?, 'comfyui', ?)
             """,
-            (ctx.session_id, conv["id"], payload.label, payload.job_id, now),
+            (ctx.session_id, ctx.owner_key, conv["id"], payload.label, payload.job_id, now),
         )
         conn.execute("UPDATE chat_conversations SET updated_at = ? WHERE id = ?", (now, conv["id"]))
     finally:
@@ -375,6 +376,7 @@ def _prepare_chat_turn(payload: ChatSendRequest, ctx: AuthContext):
         conv = _ensure_conversation(
             conn,
             ctx.session_id,
+            ctx.owner_key,
             payload.conversation_id,
             payload.message or "New Chat",
             payload.system_prompt,
@@ -384,8 +386,8 @@ def _prepare_chat_turn(payload: ChatSendRequest, ctx: AuthContext):
 
         if payload.regenerate:
             last_row = conn.execute(
-                "SELECT id, role FROM chat_messages WHERE session_id = ? AND conversation_id = ? ORDER BY id DESC LIMIT 1",
-                (ctx.session_id, conv["id"]),
+                "SELECT id, role FROM chat_messages WHERE owner_key = ? AND conversation_id = ? ORDER BY id DESC LIMIT 1",
+                (ctx.owner_key, conv["id"]),
             ).fetchone()
             if last_row and last_row["role"] == "assistant":
                 conn.execute("DELETE FROM chat_messages WHERE id = ?", (last_row["id"],))
@@ -397,10 +399,10 @@ def _prepare_chat_turn(payload: ChatSendRequest, ctx: AuthContext):
             conn.execute(
                 """
                 INSERT INTO chat_messages (
-                    session_id, conversation_id, role, content, reasoning_enabled, backend, created_at
-                ) VALUES (?, ?, 'user', ?, ?, ?, ?)
+                    session_id, owner_key, conversation_id, role, content, reasoning_enabled, backend, created_at
+                ) VALUES (?, ?, ?, 'user', ?, ?, ?, ?)
                 """,
-                (ctx.session_id, conv["id"], user_content, 1 if payload.reasoning else 0, backend.name, now),
+                (ctx.session_id, ctx.owner_key, conv["id"], user_content, 1 if payload.reasoning else 0, backend.name, now),
             )
             if conv["title"] == "New Chat":
                 conn.execute(
@@ -413,14 +415,14 @@ def _prepare_chat_turn(payload: ChatSendRequest, ctx: AuthContext):
         hist_rows = conn.execute(
             """
             SELECT role, content FROM chat_messages
-            WHERE session_id = ? AND conversation_id = ? AND image_job_id IS NULL
+            WHERE owner_key = ? AND conversation_id = ? AND image_job_id IS NULL
             ORDER BY id DESC LIMIT 20
             """,
-            (ctx.session_id, conv["id"]),
+            (ctx.owner_key, conv["id"]),
         ).fetchall()
         messages = [{"role": r["role"], "content": r["content"]} for r in reversed(hist_rows)]
 
-        # 1. Persistent memory (claude-mem progressive disclosure + auto-capture)
+        # 1. Persistent memory (claude-mem progressive disclosure + auto-capture, isolated per owner_key)
         memory_block = ""
         captured_mem = None
         if payload.use_memory:
@@ -431,6 +433,7 @@ def _prepare_chat_turn(payload: ChatSendRequest, ctx: AuthContext):
                     if fact:
                         captured_mem = add_observation(
                             conn,
+                            owner_key=ctx.owner_key,
                             title=fact[:60],
                             facts=fact,
                             category="fact",
@@ -439,14 +442,18 @@ def _prepare_chat_turn(payload: ChatSendRequest, ctx: AuthContext):
                             source_conversation_id=conv["id"],
                         )
                 else:
-                    captured_mem = auto_capture_from_user_message(conn, query_for_mem, conv["id"])
-            memory_block, _used_mems = build_progressive_memory_block(conn, query_for_mem)
+                    captured_mem = auto_capture_from_user_message(conn, ctx.owner_key, query_for_mem, conv["id"])
+            memory_block, _used_mems = build_progressive_memory_block(conn, ctx.owner_key, query_for_mem)
 
-        # 2. Live Web Search OR Autonomous Chrome Browser Agent (browser-use)
+        # 2. Live Web Search (default ON) OR Autonomous Chrome Browser Agent (browser-use)
         web_block = ""
         web_sources: list[dict[str, str]] = []
+        suggest_browser_use = False
         wants_browser = payload.use_browser or payload.message.strip().lower().startswith("/browse ")
-        wants_web = payload.use_web or payload.message.strip().lower().startswith("/web ")
+        wants_web = (
+            payload.message.strip().lower().startswith("/web ")
+            or (payload.use_web and settings.enable_chat_phase15 and should_auto_web(payload.message))
+        )
         if wants_browser and not payload.regenerate:
             if settings.enable_chat_phase15:
                 try:
@@ -462,13 +469,18 @@ def _prepare_chat_turn(payload: ChatSendRequest, ctx: AuthContext):
                         )
                 except Exception as exc:
                     web_block = f"[Browser-Use agent encountered an error ({exc}); falling back to quick web search.]"
-                    fb_block, web_sources = browse_for_query(payload.message)
+                    fb_block, web_sources, _ = browse_for_query(payload.message)
                     if fb_block:
                         web_block = web_block + "\n\n" + fb_block
             else:
-                web_block, web_sources = browse_for_query(payload.message)
+                web_block, web_sources, suggest_browser_use = browse_for_query(payload.message)
         elif wants_web and not payload.regenerate:
-            web_block, web_sources = browse_for_query(payload.message)
+            web_block, web_sources, suggest_browser_use = browse_for_query(payload.message)
+            if not web_block and suggest_browser_use:
+                web_block = (
+                    "[Note: Automatic quick web lookup could not retrieve full web results for this query. "
+                    "Answer honestly with what you know, and briefly remind the user they can enable 'Browser-Use' mode to let Chrome fetch the page directly.]"
+                )
 
         sys_parts: list[str] = []
         base_sys = (payload.system_prompt if payload.system_prompt is not None else conv["system_prompt"]).strip()
@@ -483,7 +495,7 @@ def _prepare_chat_turn(payload: ChatSendRequest, ctx: AuthContext):
     finally:
         conn.close()
 
-    return (settings, backend, conv, messages, web_sources, captured_mem), None
+    return (settings, backend, conv, messages, web_sources, captured_mem, suggest_browser_use), None
 
 
 @router.post("")
@@ -491,7 +503,7 @@ def send_message(payload: ChatSendRequest, ctx: AuthContext = Depends(require_se
     prepared, err = _prepare_chat_turn(payload, ctx)
     if err is not None:
         return err
-    settings, backend, conv, messages, web_sources, captured_mem = prepared
+    settings, backend, conv, messages, web_sources, captured_mem, suggest_browser_use = prepared
 
     try:
         reply_text = backend.reply(messages, reasoning=payload.reasoning)
@@ -504,10 +516,10 @@ def send_message(payload: ChatSendRequest, ctx: AuthContext = Depends(require_se
         conn.execute(
             """
             INSERT INTO chat_messages (
-                session_id, conversation_id, role, content, reasoning_enabled, backend, created_at
-            ) VALUES (?, ?, 'assistant', ?, ?, ?, ?)
+                session_id, owner_key, conversation_id, role, content, reasoning_enabled, backend, created_at
+            ) VALUES (?, ?, ?, 'assistant', ?, ?, ?, ?)
             """,
-            (ctx.session_id, conv["id"], reply_text, 1 if payload.reasoning else 0, backend.name, now),
+            (ctx.session_id, ctx.owner_key, conv["id"], reply_text, 1 if payload.reasoning else 0, backend.name, now),
         )
         conn.execute("UPDATE chat_conversations SET updated_at = ? WHERE id = ?", (now, conv["id"]))
     finally:
@@ -521,6 +533,7 @@ def send_message(payload: ChatSendRequest, ctx: AuthContext = Depends(require_se
         "gpu_mode": "CHAT",
         "sources": web_sources,
         "memory_saved": captured_mem["title"] if captured_mem else None,
+        "suggest_browser_use": suggest_browser_use,
     }
 
 
@@ -529,7 +542,7 @@ def send_message_stream(payload: ChatSendRequest, ctx: AuthContext = Depends(req
     prepared, err = _prepare_chat_turn(payload, ctx)
     if err is not None:
         return err
-    settings, backend, conv, messages, web_sources, captured_mem = prepared
+    settings, backend, conv, messages, web_sources, captured_mem, suggest_browser_use = prepared
 
     def event_gen():
         meta: dict = {"conversation_id": conv["id"], "title": conv["title"]}
@@ -537,6 +550,12 @@ def send_message_stream(payload: ChatSendRequest, ctx: AuthContext = Depends(req
             meta["sources"] = web_sources
         if captured_mem:
             meta["memory_saved"] = captured_mem["title"]
+        if suggest_browser_use:
+            meta["suggest_browser_use"] = True
+            meta["browser_hint"] = (
+                "Tra cứu Web nhanh không lấy đủ nội dung (có thể trang dùng JavaScript hoặc chặn tải tĩnh). "
+                "Bật Browser-Use để AI tự mở Chrome đọc trực tiếp."
+            )
         yield f"data: {json.dumps(meta, ensure_ascii=False)}\n\n"
         content_chunks: list[str] = []
         reasoning_chunks: list[str] = []
@@ -556,12 +575,13 @@ def send_message_stream(payload: ChatSendRequest, ctx: AuthContext = Depends(req
                 c2.execute(
                     """
                     INSERT INTO chat_messages (
-                        session_id, conversation_id, role, content, reasoning_content,
+                        session_id, owner_key, conversation_id, role, content, reasoning_content,
                         reasoning_enabled, backend, created_at
-                    ) VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, 'assistant', ?, ?, ?, ?, ?)
                     """,
                     (
                         ctx.session_id,
+                        ctx.owner_key,
                         conv["id"],
                         full_reply,
                         full_reasoning,

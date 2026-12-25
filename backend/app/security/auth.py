@@ -94,6 +94,14 @@ def verify_role_secret(conn: sqlite3.Connection, role: str, secret: str) -> bool
     return verify_secret(secret, row["salt_hex"], row["hash_hex"])
 
 
+def compute_owner_key(role: str, session_id: str, invite_id: str | None) -> str:
+    if role == "admin":
+        return "admin"
+    if invite_id:
+        return f"invite:{invite_id}"
+    return f"session:{session_id}"
+
+
 def create_session(
     conn: sqlite3.Connection,
     role: str,
@@ -104,20 +112,22 @@ def create_session(
     raw_token = secrets.token_urlsafe(32)
     token_hash = hash_token(raw_token)
     session_id = secrets.token_hex(12)
+    owner_key = compute_owner_key(role, session_id, invite_id)
     csrf_token = secrets.token_urlsafe(24)
     now = _now()
     expires = now + timedelta(hours=cfg.session_ttl_hours)
     conn.execute(
         """
         INSERT INTO sessions (
-            id, token_hash, role, csrf_token, invite_id,
+            id, token_hash, role, owner_key, csrf_token, invite_id,
             created_at, expires_at, last_seen_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             session_id,
             token_hash,
             role,
+            owner_key,
             csrf_token,
             invite_id,
             now.isoformat(),
