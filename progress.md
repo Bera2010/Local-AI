@@ -69,7 +69,10 @@ Authoritative doc: [`docs/final_stack_decisions.md`](docs/final_stack_decisions.
 - [x] Local credentials configured by user (`admin` and `user`).
 
 - [x] **Real ComfyUI + Qwen-Image 2.1 Turbo tested end-to-end by user** (first image generated successfully on RTX 5070).
-- [x] **Strata `Qwen4-35B-A3B UD-IQ4_XS` live & verified** on `127.0.0.1:8190` (`strata-q4-lite 0.1.94` CUDA 13, `16384` ctx, `INT8 KV`, `MTP on`, `lazy_load: true`, `idle_unload_s: 600`; live `/v1/chat/completions` responded `OK` in `1.23s`). `INFERENCE_BACKEND=comfyui` and `ENABLE_CHAT_PHASE15=true` set in local `.env`.
+- [x] **Strata `Qwen4-35B-A3B UD-IQ4_XS` tuned & verified** on `127.0.0.1:8190` (`strata-q4-lite 0.1.94` CUDA 13, `32,768` ctx, `INT8 KV`, `--kv-grow`, `--vram-reserve-mib 512`, `--resident-experts`, `--ram-keep-gib 4`, `--adapt-async 1`, `--spec 3`, `--pool-affinity measure`, `lazy_load: true`, `idle_unload_s: 600`):
+  - **Before tuning:** `32.2 tok/s` decode (`8.98s` for 256 tokens).
+  - **After tuning:** **`73.7 tok/s`** cold / **`95.9 tok/s`** warm (`2.73s` for 256 tokens — **~3.0× speedup**!).
+  - `INFERENCE_BACKEND=comfyui` and `ENABLE_CHAT_PHASE15=true` set in local `.env`.
 - [x] **Min/max input & 16K context boundary tests PASSED live** (also fixed `safety.py` 2000-char cap that was blocking 2001–4000 char chat messages):
   - Chat `""`/`"   "`/`4001` chars → `422`; `1` char → `200`; `4000` chars → `200` (`2.37s`).
   - Image prompt/width/height/steps/upload min/max → all `422` out-of-range, `200` at bounds.
