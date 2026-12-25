@@ -25,6 +25,7 @@ $env:SENTENCE_TRANSFORMERS_HOME = Join-Path $DataDir "st_cache"
 $env:TIKTOKEN_CACHE_DIR = Join-Path $DataDir "tiktoken_cache"
 $env:TEMP = $TempDir
 $env:TMP = $TempDir
+$env:PYTHONPATH = "E:\Local-AI\scripts\ow_hooks"
 $env:ANONYMIZED_TELEMETRY = "false"
 $env:SCARF_NO_ANALYTICS = "true"
 $env:DO_NOT_TRACK = "true"

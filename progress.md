@@ -2,7 +2,7 @@
 
 > **For incoming AI sessions / other accounts:** Read this file first before making changes. Keep this file up to date after every milestone per [`GEMINI.md`](GEMINI.md).
 
-**Last updated:** 2026-12-25 16:25 (+07:00)
+**Last updated:** 2026-12-25 16:28 (+07:00)
 **Repo:** `E:\Local-AI` (local Git, branch `main`)
 **Workspace rules:** Single-agent sequential work. **Strictly drive `E:` only** — no Docker Desktop/WSL2, no `C:` caches/temp/models.
 
@@ -52,6 +52,7 @@ E:\Local-AI\
     ├── Caddyfile                # :8443 proxy with flush_interval -1 for SSE streaming
     ├── extra_model_paths.yaml
     ├── generate_local_cert.ps1  # mkcert CAROOT pinned on E:
+    ├── ow_hooks\sitecustomize.py          # Auto-unloads Strata inside Open WebUI before ComfyUI queue_prompt
     ├── comfyui_unload_strata_hook.py      # Tracked copy of ComfyUI custom_node auto-unloading Strata before /prompt
     ├── open_webui_gpu_switcher.py         # Optional Open WebUI Filter
     └── open_webui_free_gpu_action.py      # Optional 1-click Open WebUI Action to unload GPU
