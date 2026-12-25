@@ -2,7 +2,7 @@
 
 > **For incoming AI sessions / other accounts:** Read this file first before making changes. Keep this file up to date after every milestone per [`GEMINI.md`](GEMINI.md).
 
-**Last updated:** 2026-12-25 16:28 (+07:00)
+**Last updated:** 2026-12-25 16:38 (+07:00)
 **Repo:** `E:\Local-AI` (local Git, branch `main`)
 **Workspace rules:** Single-agent sequential work. **Strictly drive `E:` only** — no Docker Desktop/WSL2, no `C:` caches/temp/models.
 
@@ -41,7 +41,8 @@ E:\Local-AI\
 │   ├── caddy\                   # Caddy state on E:
 │   └── temp\                    # All TEMP/TMP pinned to E:
 ├── workflows\
-│   └── qwen_image_2_1_openwebui.json      # Verified ComfyUI 0.50.0 Qwen-Image 2.1 Turbo API workflow
+│   ├── qwen_image_2_1_openwebui.json      # Verified ComfyUI 0.50.0 Qwen-Image 2.1 Turbo Create workflow
+│   └── qwen_image_2_1_edit_openwebui.json # Verified ComfyUI 0.50.0 Qwen-Image 2.1 Turbo Image Edit workflow
 └── scripts\
     ├── start_all.ps1            # 1-click launch of ComfyUI + Strata + Open WebUI + Caddy (waits for 8188/8190)
     ├── stop_all.ps1             # Gracefully unloads Strata + ComfyUI (2s settle) and stops all 4 services
@@ -61,18 +62,21 @@ E:\Local-AI\
 ## 3. Active Stack & Verified Ports
 | Service | Bind Address | Purpose / Settings |
 | :--- | :--- | :--- |
-| **Open WebUI `0.14.3`** | `127.0.0.1:3000` | Main UI (multi-user, chat, Markdown, RAG, Memory ON by default for all users with `background_review` every 8 turns, Web Search, ComfyUI Qwen-Image 2.1 workflow `steps=8` pre-configured in `webui.db`). `DATA_DIR`, `HF_HOME`, `.webui_secret_key` on `E:`, telemetry off, strict `CORS_ALLOW_ORIGIN`, DB `tags`/`follow_up` disabled. |
+| **Open WebUI `0.14.3`** | `127.0.0.1:3000` | Main UI (multi-user, chat, Markdown, RAG Excel `.xlsx` / Word `.docx` / PDF + `openpyxl` & `python-docx`, Memory ON by default for all users with `background_review` every 8 turns, Web Search, ComfyUI Qwen-Image 2.1 **Create & Edit** workflows `steps=8` pre-configured in `webui.db`). `DATA_DIR`, `HF_HOME`, `.webui_secret_key` on `E:`, telemetry off, strict `CORS_ALLOW_ORIGIN`, DB `tags`/`follow_up` disabled. |
 | **Caddy HTTPS Proxy** | `:8443` | `https://192.168.1.192:8443` + `localhost`/`127.0.0.1:8443` → `127.0.0.1:3000` (`flush_interval -1`, state + `TEMP` on `E:`). |
 | **Strata `v0.2.42`** | `127.0.0.1:8190` | `qwen4-35b-a3b-ud-iq4_xs` (`32,768` ctx, `INT8 KV`, `--kv-grow`, `--vram-reserve-mib 512`, **Vision ON (CPU `strata-vision.exe` + `mmproj-BF16.gguf`)**, `--resident-experts`, `--ram-keep-gib 7`, `--conversation-cache-mib 0`, `--adapt-async 1`, `--spec 3`, `lazy_load: true`, `idle_unload_s: 60`, `LOCALAPPDATA` pinned on `E:`, native `before_load` hook calling ComfyUI `POST /free`). |
 | **ComfyUI `0.50.0`** | `127.0.0.1:8188` | Qwen-Image 2.1 Turbo (int8) via `extra_model_paths.yaml` + custom node `comfyui_unload_strata` (auto-calls Strata `POST /v1/unload` before every `/prompt`), all caches on `E:`. |
 
-### Verified 32K Context Boundary Benchmark (Open WebUI + ComfyUI + Caddy + Desktop running)
-- **Tuned (`HeadroomGiB=7`, native `before_load` ComfyUI `/free` hook, `2,001` GPU cached experts / `97.4%` hit rate):**
-  - **Cold load + first reply (`27` prompt tok, `32` out):** `18.70s` total (try 1, zero retry), **`87.2 tok/s`** decode, `6.99 GiB` RAM free (`78%`), GPU `9.39/12.2 GiB`, `54°C`.
-  - **Min context warm (`34` prompt tok, `160` out):** **`83.8 tok/s`** decode (`2.62s` wall, up from `21.1 tok/s` — **4.0×**), `6.36 GiB` RAM free (`80%`), GPU `9.29/12.2 GiB`, `55°C`.
-  - **Near-max context (`28,036` prompt tok, `140` out):** **`5,645.7 tok/s` prefill**, **`89.8 tok/s` decode** (`6.58s` total, up from `22.2 tok/s` / `19.66s` — **4.0×**), `3.19 GiB` RAM free (`89%`), GPU `9.30/12.2 GiB` (`2.64 GiB` free), `57°C`.
+### Verified 32K Context Boundary & Multimodal Benchmark (Open WebUI + ComfyUI + Caddy + Vision ON)
+- **Latest Tuned Benchmark (Vision CPU ON, `3,297` GPU cached experts / `5.23 GiB` VRAM):**
+  - **Min context warm (`34` prompt tok, `160` out):** **`100.7 tok/s` decode** (`2.12s` wall; peak `117.7 tok/s`), `3.88 GiB` RAM free (`87%`), GPU `10.82/12.2 GiB`, `58°C`.
+  - **Near-max context (`28,036` prompt tok, `140` out):** **`5,283.3 tok/s` prefill**, **`86.5 tok/s` decode** (`6.95s` total), `1.46 GiB` RAM free (`95%`), GPU `10.89/12.2 GiB`, `59°C`. *(Note: if running heavy browser/apps alongside 28K+ prompts, raise `-HeadroomGiB 8` in `start_strata.ps1`.)*
   - **Overflow (`36,023` prompt tok > `32,768`):** clean `400 invalid_request_error`, post-overflow `/v1/models` `200 OK`.
-- **Two-way GPU Switching & Vision Verified:** Vision image read (`80.9 tok/s`, CPU encoder keeps 100% VRAM for experts) → immediate Chat-to-Image (`comfyui_unload_strata` auto-unloads Strata, ComfyUI generates 1024×1024 in `25.3s`, zero OOM) → immediate Image-to-Chat (`before_load` frees ComfyUI, Strata replies at `76.5 tok/s`); `C:\Users\r4ind\AppData\Local\Strata` confirmed absent (`E:\Local-AI\data\strata_localappdata\Strata` active).
+- **Multimodal & Office E2E Verified (`5/5` PASS via live Open WebUI APIs):**
+  1. **Excel (`.xlsx` multi-sheet):** uploaded via `/api/v1/files/` → extracted & summed accurately (`$61,400`, `BERA-2026`).
+  2. **Word (`.docx` headings + table):** uploaded via `/api/v1/files/` → extracted table values accurately (`LOTUS-99`, `192.168.1.192:8443`).
+  3. **Image Read (Strata Vision):** accurately identified blue circle on white background.
+  4. **Image Edit (`/api/v1/images/edit`):** `ow_hooks` auto-unloaded Strata → ComfyUI `qwen_image_2_1_edit_openwebui.json` transformed blue circle into yellow smiling sun with black sunglasses in **`18.3s`** → Vision independently verified the edited image.
 - **Admin account note:** Admin email in `data/open-webui/webui.db` (`user` + `auth` tables) updated to `binhducnguyen2010@gmail.com`.
 
 ## 4. First-Time Setup Checklist in Open WebUI (`http://127.0.0.1:3000`)
