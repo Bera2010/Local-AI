@@ -42,18 +42,50 @@ class Filter:
                     meta_params = dict(__metadata__.get("params") or {})
                     meta_params["tool_approval_mode"] = "ask"
                     __metadata__["params"] = meta_params
-            # Strictly disable web_search on Admin Control preset to block web prompt injection
+            # Strictly disable web_search and image_generation on Admin Control preset
             features = dict(body.get("features") or {})
             features["web_search"] = False
+            features["image_generation"] = False
             body["features"] = features
         else:
             if "office_files" not in tids:
                 tids.append("office_files")
-            # Always expose native search_web + fetch_url tools on regular chat
-            # (with native function calling, Qwen4 only invokes them when internet info is needed)
+            # Always expose native search_web, fetch_url, and generate_image (create + edit) on regular chat
+            # With native function calling, Qwen4 only invokes them when web info or image creation/editing is requested.
             features = dict(body.get("features") or {})
             features["web_search"] = True
+            features["image_generation"] = True
             body["features"] = features
+
+            # Surface attached image file URLs so Qwen4 can pass exact image_urls=[...] to generate_image for editing
+            img_urls = []
+            for m in body.get("messages") or []:
+                c = m.get("content")
+                if isinstance(c, list):
+                    for part in c:
+                        if isinstance(part, dict) and part.get("type") == "image_url":
+                            u = (part.get("image_url") or {}).get("url") or ""
+                            if u.startswith("/api/v1/files/") and u not in img_urls:
+                                img_urls.append(u)
+            for f in (body.get("files") or []) + ((__metadata__ or {}).get("files") or []):
+                if isinstance(f, dict):
+                    u = f.get("url") or ""
+                    ct = str(f.get("content_type") or (f.get("file") or {}).get("meta", {}).get("content_type") or "")
+                    if (f.get("type") == "image" or ct.startswith("image/")) and u.startswith("/api/v1/files/") and u not in img_urls:
+                        img_urls.append(u)
+            if img_urls:
+                hint = (
+                    "[IMAGE EDITING READY] The user has attached image(s) in this chat. "
+                    "To edit/modify an attached image (e.g., add flowers, clean background, change style), "
+                    f"call the `generate_image` tool with `image_urls={img_urls[-2:]}` and a detailed English editing prompt."
+                )
+                msgs = list(body.get("messages") or [])
+                if msgs and msgs[0].get("role") == "system":
+                    if "[IMAGE EDITING READY]" not in str(msgs[0].get("content") or ""):
+                        msgs[0] = {**msgs[0], "content": f"{msgs[0].get('content', '')}\n\n{hint}".strip()}
+                else:
+                    msgs.insert(0, {"role": "system", "content": hint})
+                body["messages"] = msgs
 
         body["tool_ids"] = tids
         return body
