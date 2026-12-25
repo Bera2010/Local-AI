@@ -8,8 +8,8 @@ from app.config import Settings, get_settings
 from app.telemetry import get_ram_stats
 
 MIN_START_RAM_GIB = 7.5
-STOP_RAM_GIB = 5.0
-STOP_COMMIT_GIB = 2.0
+STOP_RAM_GIB = 4.0
+STOP_COMMIT_GIB = 0.75
 
 
 def check_chat_memory_gate(starting: bool = True) -> tuple[bool, str | None]:
@@ -21,7 +21,13 @@ def check_chat_memory_gate(starting: bool = True) -> tuple[bool, str | None]:
             return False, f"Insufficient free RAM to start chat ({free_ram} GiB < {MIN_START_RAM_GIB} GiB)."
         if not starting and free_ram < STOP_RAM_GIB:
             return False, f"Low RAM watchdog triggered ({free_ram} GiB < {STOP_RAM_GIB} GiB)."
-    if free_commit is not None and free_commit < STOP_COMMIT_GIB:
+    # Windows dynamically grows its pagefile when needed, so only block on commit
+    # when commit is critically low AND physical RAM is also tight.
+    if (
+        free_commit is not None
+        and free_commit < STOP_COMMIT_GIB
+        and (free_ram is None or free_ram < 6.0)
+    ):
         return False, f"Low Windows commit headroom ({free_commit} GiB < {STOP_COMMIT_GIB} GiB)."
     return True, None
 

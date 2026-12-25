@@ -69,17 +69,17 @@ Authoritative doc: [`docs/final_stack_decisions.md`](docs/final_stack_decisions.
 - [x] Local credentials configured by user (`admin` and `user`).
 
 - [x] **Real ComfyUI + Qwen-Image 2.1 Turbo tested end-to-end by user** (first image generated successfully on RTX 5070).
-- [x] **Strata `Qwen4-35B-A3B UD-IQ4_XS` fully prepared** via `setup.py` (`strata-q4-lite 0.1.94` CUDA 13 engine, tokenizer, prepared `trunk40-UD-IQ4_XS.gguf`, `mtp-rt` draft layer, `lazy_load: true`, `idle_unload_s: 600`, `127.0.0.1:8190`). `scripts/start_strata.ps1` points to the generated profile.
+- [x] **Strata `Qwen4-35B-A3B UD-IQ4_XS` live & verified** on `127.0.0.1:8190` (`strata-q4-lite 0.1.94` CUDA 13, `16384` ctx, `INT8 KV`, `MTP on`, `lazy_load: true`, `idle_unload_s: 600`; live `/v1/chat/completions` responded `OK` in `1.23s`). `INFERENCE_BACKEND=comfyui` and `ENABLE_CHAT_PHASE15=true` set in local `.env`.
 - [x] Chat UX updated: **Enter to send**, **Shift+Enter for newline** (`ChatView.tsx`, commit `9e1c8ed`).
 
 ## 4. Not Yet Done / Next Steps
-1. **Test live Chat (Strata `127.0.0.1:8190`) + `IMAGE` ↔ `CHAT` switch:**
-   - Run `powershell -ExecutionPolicy Bypass -File E:\Local-AI\scripts\start_strata.ps1`
-   - Restart Studio backend (so updated `chat_backend.py` loads) and test Chat tab + switching back to Generate.
+1. **Verify `IMAGE` ↔ `CHAT` switch in browser UI** (chat, then generate an image, then chat again).
 2. **Test HTTPS LAN from phone:**
-   - Optionally run `E:\Local-AI\runtimes\tools\mkcert.exe -install` once for trusted desktop CA.
-   - Start proxy: `powershell -ExecutionPolicy Bypass -File E:\Local-AI\scripts\start_https_proxy.ps1`
-   - Test `https://192.168.1.192:8443` from phone and confirm port `8188` and `8190` are unreachable from LAN.
+   - Caddy is already listening on `:8443` (`https://192.168.1.192:8443`).
+   - Test login + 1 job from phone and confirm port `8188` and `8190` are unreachable from LAN.
+3. **Optional next features (if desired):**
+   - Integrate `/img` (or tool calling) directly inside the Chat tab.
+   - Enable Phase 2 Image Edit (`ENABLE_PHASE2_EDIT=true` + UI upload box).
 
 ## 5. Quick Commands
 ```powershell
