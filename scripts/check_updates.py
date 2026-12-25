@@ -13,6 +13,8 @@ import importlib.metadata
 import json
 import os
 import re
+import shutil
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -20,6 +22,11 @@ from pathlib import Path
 import httpx
 
 REPORT_DIR = Path(r"E:\Local-AI\data\reports")
+BACKUP_DIR = Path(r"E:\Local-AI\data\backups")
+WEBUI_DB = Path(r"E:\Local-AI\data\open-webui\webui.db")
+SECRET_KEY_FILE = Path(r"E:\Local-AI\data\open-webui\.webui_secret_key")
+CERTS_DIR = Path(r"E:\Local-AI\data\certs")
+SETTINGS_FILE = Path(r"E:\Local-AI\data\run\manager_settings.json")
 REPORT_MD = REPORT_DIR / "update_report_latest.md"
 REPORT_HTML = REPORT_DIR / "update_report_latest.html"
 STATE_JSON = REPORT_DIR / "update_state.json"
@@ -399,6 +406,37 @@ def send_toast(title: str, message: str) -> None:
         pass
 
 
+def backup_critical_data(keep: int = 4) -> str:
+    """Safely hot-backs up webui.db (via sqlite3.backup), secret key, certs, and tray settings on drive E:."""
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
+    dest = BACKUP_DIR / f"backup_{stamp}"
+    dest.mkdir(parents=True, exist_ok=True)
+
+    # Hot SQLite backup (safe even while Open WebUI is running with WAL active)
+    if WEBUI_DB.is_file():
+        src = sqlite3.connect(f"file:{WEBUI_DB}?mode=ro", uri=True, timeout=15.0)
+        dst = sqlite3.connect(str(dest / "webui.db"))
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+            src.close()
+
+    if SECRET_KEY_FILE.is_file():
+        shutil.copy2(SECRET_KEY_FILE, dest / ".webui_secret_key")
+    if SETTINGS_FILE.is_file():
+        shutil.copy2(SETTINGS_FILE, dest / "manager_settings.json")
+    if CERTS_DIR.is_dir():
+        shutil.copytree(CERTS_DIR, dest / "certs", dirs_exist_ok=True)
+
+    # Prune old snapshots beyond `keep`
+    snapshots = sorted([p for p in BACKUP_DIR.iterdir() if p.is_dir() and p.name.startswith("backup_")])
+    for old in snapshots[:-keep]:
+        shutil.rmtree(old, ignore_errors=True)
+    return str(dest)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check Local AI software and Qwen model updates.")
     parser.add_argument("--notify-always", action="store_true", help="Show Windows toast even if already up to date.")
@@ -408,6 +446,12 @@ def main() -> int:
     # Keep any Python temp strictly on E:
     os.environ["TEMP"] = r"E:\Local-AI\data\temp\open_webui"
     os.environ["TMP"] = r"E:\Local-AI\data\temp\open_webui"
+
+    try:
+        bk_path = backup_critical_data(keep=4)
+        print(f"[BACKUP OK] {bk_path}")
+    except Exception as exc:
+        print(f"[BACKUP WARN] {exc}")
 
     data = check_all()
     report_path = write_report(data)

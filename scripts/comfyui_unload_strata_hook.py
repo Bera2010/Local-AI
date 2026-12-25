@@ -1,4 +1,4 @@
-"""Tracked copy of the ComfyUI prompt hook installed at:
+r"""Tracked copy of the ComfyUI prompt hook installed at:
 E:\Local-AI\runtimes\comfyui\ComfyUI_windows_portable\ComfyUI\custom_nodes\comfyui_unload_strata\__init__.py
 """
 

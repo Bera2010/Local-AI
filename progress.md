@@ -2,7 +2,7 @@
 
 > **For incoming AI sessions / other accounts:** Read this file first before making changes. Keep this file up to date after every milestone per [`GEMINI.md`](GEMINI.md).
 
-**Last updated:** 2026-12-25 19:22 (+07:00)
+**Last updated:** 2026-12-25 19:28 (+07:00)
 **Repo:** `E:\Local-AI` (local Git, branch `main`)
 **Workspace rules:** Single-agent sequential work. **Strictly drive `E:` only** — no Docker Desktop/WSL2, no `C:` caches/temp/models.
 
@@ -39,6 +39,7 @@ E:\Local-AI\
 │   ├── certs\                   # studio.{crt,key} (bera.local + IP, valid until 2029-03-25), mkcert_ca/, public/rootCA.crt
 │   ├── open-webui\              # Open WebUI SQLite DB, ChromaDB, uploads, hf_cache
 │   ├── caddy\                   # Caddy state on E:
+│   ├── backups\                 # Weekly hot SQLite backups of webui.db, .webui_secret_key, certs (retains last 4)
 │   ├── logs\                    # Rotated headless service logs (comfyui, strata, open_webui, caddy)
 │   ├── reports\                 # Weekly update checker reports (update_report_latest.md)
 │   ├── run\                     # Runtime PIDs & tray manager_settings.json (auto_stop_2h default OFF)
@@ -68,8 +69,6 @@ E:\Local-AI\
     ├── open_webui_pc_control_tool.py      # Admin-Only Tool (`pc_system_control`): PC telemetry, VRAM unload, stop AI, shutdown/restart/sleep + cancel
     ├── open_webui_default_guard_filter.py # Active Global Filter: always-on native Web Search + Image Create/Edit + Code Interpreter + `office_files` on regular chat, locks Admin Control, 32K guard
     ├── comfyui_unload_strata_hook.py      # Tracked copy of ComfyUI custom_node auto-unloading Strata before /prompt
-    ├── open_webui_gpu_switcher.py         # Optional Open WebUI Filter
-    └── open_webui_free_gpu_action.py      # Optional 1-click Open WebUI Action to unload GPU
 ```
 
 ## 3. Active Stack & Verified Ports
@@ -114,11 +113,11 @@ E:\Local-AI\
    - Go to **Admin Panel → Settings → Images** (`ComfyUI`, `http://127.0.0.1:8188` is pre-filled).
    - Upload [`workflows/qwen_image_2_1_openwebui.json`](workflows/qwen_image_2_1_openwebui.json).
    - Map nodes: `prompt` → node `5` (`prompt`), `seed` → node `6` (`seed`), `steps` → node `6` (`steps`), `model` → node `1` (`unet_name`).
-4. Optional 12 GB VRAM helper: Strata already runs ComfyUI `POST /free` automatically via `before_load` before loading Qwen4 and auto-unloads after `60s` idle (`idle_unload_s: 60`). Optionally import [`scripts/open_webui_gpu_switcher.py`](scripts/open_webui_gpu_switcher.py) (Filter) or [`scripts/open_webui_free_gpu_action.py`](scripts/open_webui_free_gpu_action.py) (1-click unload button) under **Workspace → Functions**.
+4. Automatic 12 GB VRAM handoff (2-way, zero manual switching): Strata runs ComfyUI `POST /free` via `before_load` before loading Qwen4 (`idle_unload_s: 60`), while [`scripts/ow_hooks/sitecustomize.py`](scripts/ow_hooks/sitecustomize.py) + [`scripts/comfyui_unload_strata_hook.py`](scripts/comfyui_unload_strata_hook.py) auto-unload Strata before ComfyUI image generation/editing.
 
 ## 5. On-Demand Management & Weekly Updates (0 RAM / 0 VRAM when OFF)
 - **System Tray Icon:** Open **Start Menu → Local AI → Local AI Tray Manager** (or `E:\Local-AI\Shortcuts\Local AI Tray Manager.lnk`) — right-click for **Bật Full**, **Bật Chỉ Chat (Nhẹ RAM)**, **Tắt sạch**, **Giải phóng VRAM ngay**, **Tự động tắt sau 2 giờ rảnh** (checkbox toggle, **default OFF**, saved in `data\run\manager_settings.json`), and **Kiểm tra cập nhật ngay**.
-- **Weekly Update Checker:** Windows Task Scheduler **`LocalAI-WeeklyUpdateCheck`** runs every **Sunday 10:00 AM** (`StartWhenAvailable=True`, 0 background RAM), checks Open WebUI (PyPI + GitHub Release Notes), Strata (GitHub), ComfyUI (GitHub), and official `Qwen`/`Comfy-Org`/`unsloth` Hugging Face repos, writes both Markdown + dark-mode browser HTML (`E:\Local-AI\data\reports\update_report_latest.html`), displays an orange badge + top menu banner in **Tray Icon** whenever updates exist, and notifies only when updates exist (never auto-overwrites).
+- **Weekly Update Checker & Auto-Backup:** Windows Task Scheduler **`LocalAI-WeeklyUpdateCheck`** runs every **Sunday 10:00 AM** (`StartWhenAvailable=True`, 0 background RAM), hot-backs up `webui.db` (via `sqlite3.backup`), `.webui_secret_key`, `certs/`, and `manager_settings.json` to `E:\Local-AI\data\backups\` (retains last 4 snapshots), checks Open WebUI (PyPI + GitHub Release Notes), Strata (GitHub), ComfyUI (GitHub), and official `Qwen`/`Comfy-Org`/`unsloth` Hugging Face repos, writes both Markdown + dark-mode browser HTML (`E:\Local-AI\data\reports\update_report_latest.html`), displays an orange badge + top menu banner in **Tray Icon** whenever updates exist, and notifies only when updates exist (never auto-overwrites).
 - **Pre-Release Review Verified:** Fixed `check_updates.py` to query official `Qwen` & `Comfy-Org` HF authors directly, upgraded `tray_manager.py` 2h idle detection to read `MAX(updated_at)` from SQLite `chat` table (immune to background WAL/tab polling), guarded `Mở trên PC` when services are stopped, and extended Windows 11 toast visibility (`4s`). Confirmed 0 `C:` leakage (`AppData\Local\Strata`, `AppData\Roaming\Caddy`, `.cache\huggingface`, `.cache\whisper` all absent).
 ```powershell
 # Launch Full (hidden, waits for /health, opens browser) or Chat-Only

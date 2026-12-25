@@ -35,8 +35,8 @@ UPDATE_STATE_JSON = ROOT / "data" / "reports" / "update_state.json"
 SETTINGS_FILE = RUN_DIR / "manager_settings.json"
 
 PC_URL = "http://127.0.0.1:3000"
-PHONE_URL = "https://bera.local"
-CA_URL = "https://bera.local/rootCA.crt"
+PHONE_URL = "https://192.168.1.192"
+CA_URL = "https://192.168.1.192/rootCA.crt"
 IDLE_LIMIT_SECONDS = 2 * 60 * 60  # 2 hours
 
 # Log files whose modification times indicate real inference/image generation
@@ -254,7 +254,7 @@ class TrayManager:
 
     def on_copy_phone(self, icon=None, item=None) -> None:
         _copy_to_clipboard(PHONE_URL)
-        self._notify("Đã copy link điện thoại", f"{PHONE_URL} (dự phòng: https://192.168.1.192)")
+        self._notify("Đã copy link điện thoại", f"{PHONE_URL} (iPhone cũng dùng được https://bera.local)")
 
     def on_copy_ca_url(self, icon=None, item=None) -> None:
         _copy_to_clipboard(CA_URL)
@@ -384,7 +384,7 @@ class TrayManager:
             pystray.MenuItem("🔴 Tắt sạch toàn bộ (0 RAM / VRAM)", self.on_stop_all),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("🌐 Mở trên PC (127.0.0.1:3000)", self.on_open_pc, default=True),
-            pystray.MenuItem("📱 Copy link điện thoại (https://bera.local)", self.on_copy_phone),
+            pystray.MenuItem("📱 Copy link điện thoại (https://192.168.1.192)", self.on_copy_phone),
             pystray.MenuItem("📜 Copy link cài chứng chỉ ĐT (rootCA.crt)", self.on_copy_ca_url),
             pystray.MenuItem("🔐 Cài chứng chỉ lên PC này (hết Unsafe)", self.on_install_pc_cert),
             pystray.MenuItem("🧹 Giải phóng VRAM ngay", self.on_free_vram),
