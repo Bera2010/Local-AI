@@ -35,10 +35,10 @@ export function ChatView() {
     refresh()
   }, [])
 
-  async function send(e: React.FormEvent) {
-    e.preventDefault()
+  async function send(e?: React.FormEvent) {
+    e?.preventDefault()
     const text = input.trim()
-    if (!text) return
+    if (!text || busy) return
     setErr('')
     setBusy(true)
     try {
@@ -52,6 +52,13 @@ export function ChatView() {
       setErr(ex.message || 'Failed to send message')
     } finally {
       setBusy(false)
+    }
+  }
+
+  function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault()
+      void send()
     }
   }
 
@@ -132,7 +139,8 @@ export function ChatView() {
         <textarea
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Ask anything... (Start at 8K-32K context when Strata is connected)"
+          onKeyDown={handleKeyDown}
+          placeholder="Ask anything... (Enter to send, Shift+Enter for newline)"
           rows={3}
         />
         <div className="row" style={{ justifyContent: 'space-between', marginTop: 10 }}>
