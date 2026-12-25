@@ -42,6 +42,13 @@ $env:COMFYUI_BASE_URL = "http://127.0.0.1:8188"
 $env:ENABLE_WEB_SEARCH = "true"
 $env:WEB_SEARCH_ENGINE = "duckduckgo"
 
+# Persistent Memory enabled by default for all users (auto background review every 5 turns)
+$env:ENABLE_MEMORIES = "true"
+$env:ENABLE_MEMORY_SYSTEM_CONTEXT = "true"
+$env:ENABLE_MEMORY_BACKGROUND_REVIEW = "true"
+$env:MEMORIES_REVIEW_INTERVAL_TURNS = "5"
+$env:USER_PERMISSIONS_FEATURES_MEMORIES = "true"
+
 # Disable background LLM spam so single-GPU Strata stays responsive
 $env:ENABLE_TITLE_GENERATION = "true"
 $env:ENABLE_TAGS_GENERATION = "false"

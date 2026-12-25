@@ -2,7 +2,7 @@
 
 > **For incoming AI sessions / other accounts:** Read this file first before making changes. Keep this file up to date after every milestone per [`GEMINI.md`](GEMINI.md).
 
-**Last updated:** 2026-12-25 16:10 (+07:00)
+**Last updated:** 2026-12-25 16:13 (+07:00)
 **Repo:** `E:\Local-AI` (local Git, branch `main`)
 **Workspace rules:** Single-agent sequential work. **Strictly drive `E:` only** — no Docker Desktop/WSL2, no `C:` caches/temp/models.
 
@@ -57,7 +57,7 @@ E:\Local-AI\
 ## 3. Active Stack & Verified Ports
 | Service | Bind Address | Purpose / Settings |
 | :--- | :--- | :--- |
-| **Open WebUI `0.14.3`** | `127.0.0.1:3000` | Main UI (multi-user, chat, Markdown, RAG, Memory, Web Search, ComfyUI images). `DATA_DIR`, `HF_HOME`, `.webui_secret_key` on `E:`, telemetry off, strict `CORS_ALLOW_ORIGIN`, background tags/follow-up/autocomplete disabled. |
+| **Open WebUI `0.14.3`** | `127.0.0.1:3000` | Main UI (multi-user, chat, Markdown, RAG, Memory ON by default for all users with `background_review` every 5 turns, Web Search, ComfyUI images). `DATA_DIR`, `HF_HOME`, `.webui_secret_key` on `E:`, telemetry off, strict `CORS_ALLOW_ORIGIN`, background tags/follow-up/autocomplete disabled. |
 | **Caddy HTTPS Proxy** | `:8443` | `https://192.168.1.192:8443` → `127.0.0.1:3000` (state in `E:\Local-AI\data\caddy`, only port exposed to LAN). |
 | **Strata `v0.2.42`** | `127.0.0.1:8190` | `qwen4-35b-a3b-ud-iq4_xs` (`32,768` ctx, `INT8 KV`, `--kv-grow`, `--vram-reserve-mib 512`, `--resident-experts`, `--ram-keep-gib 7` + `STRATA_RESIDENT_HEADROOM_GIB=7`, `--conversation-cache-mib 0`, `--adapt-async 1`, `--spec 3`, `lazy_load: true`, `idle_unload_s: 60`, native `before_load` hook calling ComfyUI `POST /free`). |
 | **ComfyUI `0.50.0`** | `127.0.0.1:8188` | Qwen-Image 2.1 Turbo (int8) via `extra_model_paths.yaml` (`TextEncodeQwenImage21` + `QwenImage21Cache int8`). |
