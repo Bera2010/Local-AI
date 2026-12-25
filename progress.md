@@ -73,6 +73,7 @@ Authoritative doc: [`docs/final_stack_decisions.md`](docs/final_stack_decisions.
   - **Before tuning:** `32.2 tok/s` decode (`8.98s` for 256 tokens).
   - **Aggressive (`--ram-keep-gib 4`):** `95.9 tok/s` warm, but dropped free RAM to `0.5–0.8 GiB` with desktop apps + ComfyUI open.
   - **Balanced (`--ram-keep-gib 8`, active):** **`62.1 tok/s`** warm (`2.71s` for 160 tokens) while keeping **`~2.88 GiB` RAM free** (well above `1.5 GiB` watchdog).
+  - `scripts/start_strata.ps1` now auto-detects free RAM at startup (`>= 20 GiB` → `--ram-keep-gib 4`, `< 20 GiB` → `--ram-keep-gib 8`; supports `-RamKeepGiB` override and `-DryRun`).
   - `INFERENCE_BACKEND=comfyui` and `ENABLE_CHAT_PHASE15=true` set in local `.env`.
 - [x] **Min/max input & 16K context boundary tests PASSED live** (also fixed `safety.py` 2000-char cap that was blocking 2001–4000 char chat messages):
   - Chat `""`/`"   "`/`4001` chars → `422`; `1` char → `200`; `4000` chars → `200` (`2.37s`).
