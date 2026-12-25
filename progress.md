@@ -2,8 +2,8 @@
 
 > **For incoming AI sessions / other accounts:** Read this file first before making changes. Keep this file up to date after every milestone per [`GEMINI.md`](GEMINI.md).
 
-**Last updated:** 2026-12-25 19:28 (+07:00)
-**Repo:** `E:\Local-AI` (local Git, branch `main`)
+**Last updated:** 2026-12-25 19:54 (+07:00)
+**Repo:** `E:\Local-AI` → `https://github.com/Bera2010/Local-AI` (branch `main`, synced)
 **Workspace rules:** Single-agent sequential work. **Strictly drive `E:` only** — no Docker Desktop/WSL2, no `C:` caches/temp/models.
 
 ---
