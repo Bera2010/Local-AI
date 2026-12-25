@@ -52,6 +52,10 @@ $env:ENABLE_MEMORY_BACKGROUND_REVIEW = "true"
 $env:MEMORIES_REVIEW_INTERVAL_TURNS = "8"
 $env:USER_PERMISSIONS_FEATURES_MEMORIES = "true"
 
+# Auto-Compact & File upload guardrails (configured in webui.db: 24K threshold / 28K cap / 100 MB max file)
+$env:FILE_MAX_SIZE = "100"
+$env:FILE_MAX_COUNT = "10"
+
 # Disable background LLM spam so single-GPU Strata stays responsive
 $env:ENABLE_TITLE_GENERATION = "true"
 $env:ENABLE_TAGS_GENERATION = "false"
