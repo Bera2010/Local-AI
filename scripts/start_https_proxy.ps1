@@ -1,0 +1,17 @@
+# Starts Caddy HTTPS reverse proxy on :8443 -> 127.0.0.1:8000
+$ErrorActionPreference = "Stop"
+
+$CaddyExe = "E:\Local-AI\runtimes\tools\caddy.exe"
+$Caddyfile = "E:\Local-AI\scripts\Caddyfile"
+$Cert = "E:\Local-AI\data\certs\studio.crt"
+$Key = "E:\Local-AI\data\certs\studio.key"
+
+if (-not (Test-Path $CaddyExe)) {
+    throw "Caddy not found at $CaddyExe"
+}
+if (-not (Test-Path $Cert) -or -not (Test-Path $Key)) {
+    throw "Missing TLS cert/key in E:\Local-AI\data\certs. Run scripts\generate_local_cert.ps1 first."
+}
+
+Write-Host "Starting Caddy HTTPS proxy at https://192.168.1.192:8443 -> http://127.0.0.1:8000 ..." -ForegroundColor Cyan
+& $CaddyExe run --config $Caddyfile --adapter caddyfile

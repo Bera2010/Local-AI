@@ -8,10 +8,14 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 $openssl = Get-Command openssl -ErrorAction SilentlyContinue
 $mkcert = Get-Command mkcert -ErrorAction SilentlyContinue
+if (-not $mkcert -and (Test-Path "E:\Local-AI\runtimes\tools\mkcert.exe")) {
+    $mkcert = Get-Item "E:\Local-AI\runtimes\tools\mkcert.exe"
+}
 
 if ($mkcert) {
-    Write-Host "Using mkcert to generate trusted LAN certificate..." -ForegroundColor Cyan
-    & mkcert -cert-file "$OutDir\studio.crt" -key-file "$OutDir\studio.key" localhost 127.0.0.1 $LanIp
+    $mkExe = if ($mkcert.Source) { $mkcert.Source } else { $mkcert.FullName }
+    Write-Host "Using mkcert ($mkExe) to generate trusted LAN certificate..." -ForegroundColor Cyan
+    & $mkExe -cert-file "$OutDir\studio.crt" -key-file "$OutDir\studio.key" localhost 127.0.0.1 $LanIp
     Write-Host "Saved: $OutDir\studio.crt and $OutDir\studio.key" -ForegroundColor Green
     exit 0
 }

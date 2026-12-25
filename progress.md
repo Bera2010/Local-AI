@@ -56,21 +56,31 @@ Authoritative doc: [`docs/final_stack_decisions.md`](docs/final_stack_decisions.
   - `Comfy-Org/Qwen-Image-2.1`: license **`qwen-research`** (non-commercial/research), INT8 footprint **~16–17 GB** (`qwen_image_2.1_int8_convrot.safetensors` ~7.26 GB, `qwen3vl_8b_int8_convrot.safetensors` ~9.35 GB, `qwen_image_2.1_vae_bf16.safetensors` 676 MB).
   - `Strata`: **MIT** license, **OpenAI-compatible** HTTP API (`/v1/chat/completions`, bind to `127.0.0.1:8190` in Studio). `Qwen4-35B-A3B`: **Apache 2.0**.
 - [x] Phase 1.5 Chat scaffold (`backend/app/worker/backends/chat_backend.py`, `backend/app/routers/chat.py`, `frontend/src/views/ChatView.tsx`, `chat_messages` table): `MockChatBackend` + `StrataChatBackend`, session-private history, RAM/commit watchdog (refuse start < 7.5 GiB RAM, stop < 5 GiB RAM or < 2 GiB commit), automatic `IMAGE`↔`CHAT` GPU mode switching (`ComfyUI /free` before chat; worker switches back to `IMAGE` for queued jobs).
-- [x] Phase 2 Image Edit backend wired (`POST /api/jobs/edit`): gated by `ENABLE_PHASE2_EDIT`, sanitizes PNG upload into `data/storage/inputs/`, queues `img2img` on `qwen_image_2_1_turbo_edit`.
+- [x] **3 Qwen-Image 2.1 Turbo (int8) model files downloaded (~16.10 GiB total)** into `E:\Local-AI\models\` and hashes recorded in `studio.db`:
+  - `vae/qwen_image_2.1_vae_bf16.safetensors` (`675509688` B, SHA-256 `bb21f7473051e1ac368515dd3f2e15cd44d7a11748ee8823e1ddca3e4876b7c9`)
+  - `diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors` (`7256787829` B, SHA-256 `8144a0182964aa8403ad6dbc011db837304167d235161b9aabaa8532e967314c`)
+  - `text_encoders/qwen3vl_8b_int8_convrot.safetensors` (`9350798360` B, SHA-256 `8bfd0f6e12abf2d2d697ecc888e5e90b0d6741d6708f05799f53afa560452e8f`)
+- [x] **Strata `v0.2.42` downloaded, SHA-256 verified, and extracted** into `E:\Local-AI\runtimes\strata\{control,engine}` (CUDA 13 engine `strata.exe` for RTX 5070). Server Python deps (`jinja2`, `pyyaml`, `regex`, `psutil`, `requests`, `numpy`) installed into `E:\Local-AI\.venv`.
+- [x] **2 Qwen4-35B-A3B `UD-IQ4_XS` GGUF shards downloaded (~29.84 GiB total)** into `E:\Local-AI\models\llm\Qwen4-35B-A3B-UD-IQ4_XS\` and verified by `strata.py scan` (`can start`):
+  - `Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf` (`20516282464` B, SHA-256 `9ac1d6d207656af457571f7acd06896f0af1a71c40cd14ea1c99d2c1d2bd1832`)
+  - `Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf` (`11520258240` B, SHA-256 `419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4`)
+- [x] `ENABLE_CHAT_PHASE15=true` set in local `E:\Local-AI\.env`; `scripts/strata_qwen4.json` and `scripts/start_strata.ps1` added (loopback `127.0.0.1:8190`).
+- [x] **HTTPS LAN proxy ready:** downloaded portable `caddy.exe` (`v2.11.9`) & `mkcert.exe` (`v1.4.4`) into `E:\Local-AI\runtimes\tools\`, generated `data\certs\studio.crt` + `studio.key` (valid until `2029-03-25` for `localhost`, `127.0.0.1`, `192.168.1.192`), validated `scripts/Caddyfile`, added `scripts/start_https_proxy.ps1`.
+- [x] Local credentials configured by user (`admin` and `user`).
 
 ## 4. Not Yet Done / Next Steps
-1. **Set login credentials & smoke-test live UI (Mock Mode):**
-   - Run `python -m app.cli set-credentials --role admin` and `--role user` (`.env` and `studio.db` are already initialized).
-   - Launch with `E:\Local-AI\scripts\start_studio.ps1 -Backend mock` and verify UI at `http://127.0.0.1:8000`.
-2. **Real ComfyUI + Qwen-Image 2.1 Turbo:**
-   - Download the 3 model files from `Comfy-Org/Qwen-Image-2.1` (~16–17 GB total) into `E:\Local-AI\models\{diffusion_models,text_encoders,vae}` and record exact SHA-256 hashes.
-   - Run one end-to-end real image job (`-Backend comfyui`). (Note: `TextEncodeQwenImage21` emits a square latent for `txt2img`; if custom non-square `txt2img` ratios are needed, add a matching 64-ch empty latent or exported ComfyUI workflow JSON.)
-3. **LAN HTTPS & Phone Test:**
-   - Run `scripts/generate_local_cert.ps1` and reverse proxy (e.g. Caddy) on `:8443 -> 127.0.0.1:8000`.
-   - Test login + 1 job from phone at `https://192.168.1.192:8443` and confirm port `8188` is unreachable from LAN.
-4. **Install & connect real Strata + Qwen4-35B-A3B `UD-IQ4_XS`:**
-   - Bind Strata strictly to `127.0.0.1:8190`, start at 8K–32K context, tune expert cache, set `ENABLE_CHAT_PHASE15=true`.
+1. **Test real ComfyUI + Qwen-Image 2.1 Turbo (all 3 weights already downloaded!):**
+   - Terminal 1: `powershell -ExecutionPolicy Bypass -File E:\Local-AI\scripts\start_comfyui_safe.ps1`
+   - Terminal 2: `powershell -ExecutionPolicy Bypass -File E:\Local-AI\scripts\start_studio.ps1 -Backend comfyui`
+   - Run 1 real image job at `http://127.0.0.1:8000` and verify ComfyUI `output/` & `/history` are scrubbed.
+2. **Finish Strata first-time tokenizer/pack prep (2 shards already downloaded!):**
+   - Run Strata's setup once to generate the prepared tokenizer/pack JSON for `Qwen4-35B-A3B-UD-IQ4_XS` (or set `"tokenizer"` in `scripts/strata_qwen4.json` to the generated folder).
+   - Start with `powershell -ExecutionPolicy Bypass -File E:\Local-AI\scripts\start_strata.ps1` (loopback `127.0.0.1:8190`).
    - Test one chat → image → chat switch end to end.
+3. **Test HTTPS LAN from phone:**
+   - Optionally run `E:\Local-AI\runtimes\tools\mkcert.exe -install` once for trusted desktop CA.
+   - Start proxy: `powershell -ExecutionPolicy Bypass -File E:\Local-AI\scripts\start_https_proxy.ps1`
+   - Test `https://192.168.1.192:8443` from phone and confirm port `8188` and `8190` are unreachable from LAN.
 
 ## 5. Quick Commands
 ```powershell
