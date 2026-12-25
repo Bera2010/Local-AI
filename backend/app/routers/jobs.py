@@ -195,18 +195,78 @@ async def validate_upload(
 @router.post("/edit")
 async def create_edit_job(
     prompt: str = Form(...),
+    negative_prompt: str = Form(""),
+    steps: int = Form(8),
+    cfg: float = Form(1.0),
     file: UploadFile = File(...),
-    _ctx: AuthContext = Depends(require_session),
+    ctx: AuthContext = Depends(require_session),
 ):
     settings = get_settings()
     if not settings.enable_phase2_edit:
         return api_error(403, "FEATURE_DISABLED", "Phase 2 image edit is currently disabled.")
+
+    safe, reason = check_prompt_safety(prompt)
+    if not safe:
+        return api_error(422, "SAFETY_POLICY_VIOLATION", reason or "Prompt rejected.")
+
     raw = await file.read()
     try:
-        _sanitized, meta = sanitize_image_bytes(raw, settings.max_upload_mb * 1024 * 1024)
+        sanitized, meta = sanitize_image_bytes(raw, settings.max_upload_mb * 1024 * 1024)
     except UploadValidationError as exc:
         return api_error(exc.status_code, exc.code, exc.message)
-    return api_error(501, "NOT_IMPLEMENTED", "Phase 2 edit execution will be enabled after ComfyUI workflow verification.", meta)
+
+    job_id = secrets.token_hex(8)
+    input_path = settings.inputs_dir / f"{job_id}.png"
+    input_path.parent.mkdir(parents=True, exist_ok=True)
+    input_path.write_bytes(sanitized)
+
+    now = utcnow_iso()
+    expires_at = (datetime.now(timezone.utc) + timedelta(hours=settings.retention_hours)).isoformat()
+    seed = random.randint(0, 2_147_483_647)
+
+    conn = connect(settings)
+    try:
+        conn.execute("BEGIN IMMEDIATE;")
+        model = conn.execute("SELECT * FROM models WHERE id = 'qwen_image_2_1_turbo_edit'").fetchone()
+        if not model:
+            conn.execute("ROLLBACK;")
+            input_path.unlink(missing_ok=True)
+            return api_error(422, "VALIDATION_ERROR", "Edit model not configured.")
+        conn.execute(
+            """
+            INSERT INTO jobs (
+                id, session_id, task_type, model_id, status, prompt, negative_prompt,
+                width, height, steps, cfg, seed, progress_pct, input_path, created_at, updated_at, expires_at
+            ) VALUES (?, ?, 'img2img', ?, 'QUEUED', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
+            """,
+            (
+                job_id,
+                ctx.session_id,
+                model["id"],
+                prompt.strip(),
+                negative_prompt.strip(),
+                int(meta["width"]),
+                int(meta["height"]),
+                max(1, min(50, steps)),
+                max(0.0, min(20.0, cfg)),
+                seed,
+                str(input_path),
+                now,
+                now,
+                expires_at,
+            ),
+        )
+        conn.execute("COMMIT;")
+        row = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    except Exception:
+        conn.execute("ROLLBACK;")
+        input_path.unlink(missing_ok=True)
+        raise
+    finally:
+        conn.close()
+
+    from fastapi.responses import JSONResponse
+    return JSONResponse(status_code=201, content=_serialize_job(row))
 
 
 @router.get("")

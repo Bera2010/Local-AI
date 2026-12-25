@@ -29,7 +29,7 @@ def _claim_next_job(conn):
     conn.execute("BEGIN IMMEDIATE;")
     try:
         state = conn.execute("SELECT * FROM system_state WHERE id = 1").fetchone()
-        if state and (state["queue_paused"] or state["gaming_mode_enabled"] or state["gpu_mode"] != "IMAGE"):
+        if state and (state["queue_paused"] or state["gaming_mode_enabled"]):
             conn.execute("ROLLBACK;")
             return None
         row = conn.execute(
@@ -39,6 +39,11 @@ def _claim_next_job(conn):
             conn.execute("ROLLBACK;")
             return None
         now = utcnow_iso()
+        if state and state["gpu_mode"] != "IMAGE":
+            conn.execute(
+                "UPDATE system_state SET gpu_mode = 'IMAGE', updated_at = ? WHERE id = 1",
+                (now,),
+            )
         conn.execute(
             "UPDATE jobs SET status = 'RUNNING', progress_pct = 1, started_at = ?, updated_at = ? WHERE id = ?",
             (now, now, row["id"]),

@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+from typing import Protocol
+
+import httpx
+
+from app.config import Settings, get_settings
+from app.telemetry import get_ram_stats
+
+MIN_START_RAM_GIB = 7.5
+STOP_RAM_GIB = 5.0
+STOP_COMMIT_GIB = 2.0
+
+
+def check_chat_memory_gate(starting: bool = True) -> tuple[bool, str | None]:
+    ram = get_ram_stats()
+    free_ram = ram.get("free_gib")
+    free_commit = ram.get("commit_free_gib")
+    if free_ram is not None:
+        if starting and free_ram < MIN_START_RAM_GIB:
+            return False, f"Insufficient free RAM to start chat ({free_ram} GiB < {MIN_START_RAM_GIB} GiB)."
+        if not starting and free_ram < STOP_RAM_GIB:
+            return False, f"Low RAM watchdog triggered ({free_ram} GiB < {STOP_RAM_GIB} GiB)."
+    if free_commit is not None and free_commit < STOP_COMMIT_GIB:
+        return False, f"Low Windows commit headroom ({free_commit} GiB < {STOP_COMMIT_GIB} GiB)."
+    return True, None
+
+
+class ChatBackend(Protocol):
+    name: str
+
+    def reply(self, messages: list[dict[str, str]], reasoning: bool = False) -> str: ...
+
+
+class MockChatBackend:
+    name = "mock"
+
+    def reply(self, messages: list[dict[str, str]], reasoning: bool = False) -> str:
+        last_user = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
+        mode = "XHigh reasoning" if reasoning else "standard"
+        return (
+            f"[MOCK CHAT — Qwen4-35B-A3B placeholder ({mode})]\n"
+            f"Received: {last_user[:200]}\n"
+            "Enable ENABLE_CHAT_PHASE15=true with Strata on 127.0.0.1:8190 for real replies."
+        )
+
+
+class StrataChatBackend:
+    """OpenAI-compatible client for loopback Strata server (Qwen4-35B-A3B UD-IQ4_XS)."""
+
+    name = "strata"
+
+    def __init__(self, settings: Settings | None = None) -> None:
+        self.settings = settings or get_settings()
+        self.base_url = self.settings.chat_backend_url.rstrip("/")
+
+    def reply(self, messages: list[dict[str, str]], reasoning: bool = False) -> str:
+        payload: dict = {
+            "model": "Qwen4-35B-A3B",
+            "messages": messages,
+            "temperature": 0.6 if reasoning else 0.7,
+            "stream": False,
+        }
+        with httpx.Client(base_url=self.base_url, timeout=120.0) as client:
+            resp = client.post("/v1/chat/completions", json=payload)
+            resp.raise_for_status()
+            data = resp.json()
+        return data["choices"][0]["message"]["content"]
+
+
+def build_chat_backend(settings: Settings | None = None) -> ChatBackend:
+    cfg = settings or get_settings()
+    if cfg.enable_chat_phase15:
+        return StrataChatBackend(cfg)
+    return MockChatBackend()

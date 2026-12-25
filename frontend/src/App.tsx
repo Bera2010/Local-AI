@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { apiFetch, setCsrfToken } from './api/client'
 import { AdminView } from './views/AdminView'
+import { ChatView } from './views/ChatView'
 import { GenerateView } from './views/GenerateView'
 import { LoginView } from './views/LoginView'
 
@@ -10,7 +11,7 @@ export default function App() {
   const [role, setRole] = useState<'user' | 'admin' | null>(null)
   const [authConfigured, setAuthConfigured] = useState(true)
   const [health, setHealth] = useState<any>(null)
-  const [view, setView] = useState<'generate' | 'admin'>('generate')
+  const [view, setView] = useState<'generate' | 'chat' | 'admin'>('generate')
 
   async function bootstrap() {
     try {
@@ -81,6 +82,12 @@ export default function App() {
           >
             Generate
           </button>
+          <button
+            className={`secondary ${view === 'chat' ? 'tab active' : ''}`}
+            onClick={() => setView('chat')}
+          >
+            Chat
+          </button>
           {role === 'admin' && (
             <button
               className={`secondary ${view === 'admin' ? 'tab active' : ''}`}
@@ -93,7 +100,7 @@ export default function App() {
         </div>
       </header>
       <main className="container">
-        {view === 'admin' && role === 'admin' ? <AdminView /> : <GenerateView />}
+        {view === 'admin' && role === 'admin' ? <AdminView /> : view === 'chat' ? <ChatView /> : <GenerateView />}
       </main>
     </>
   )

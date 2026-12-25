@@ -229,3 +229,75 @@ def test_comfyui_qwen21_workflow_graph(studio):
     assert wf["6"]["inputs"]["positive"] == ["5", 0]
     assert wf["6"]["inputs"]["negative"] == ["5", 1]
     assert wf["6"]["inputs"]["latent_image"] == ["5", 2]
+
+
+def test_chat_phase15_and_gpu_switch(studio):
+    app, settings = studio
+    a = TestClient(app)
+    b = TestClient(app)
+    csrf_a = _login_user(a)
+    csrf_b = _login_user(b)
+
+    st = a.get("/api/chat/status")
+    assert st.status_code == 200
+    assert st.json()["gpu_mode"] == "IMAGE"
+
+    r = a.post(
+        "/api/chat",
+        json={"message": "hello qwen4", "reasoning": True},
+        headers={"X-CSRF-Token": csrf_a},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["gpu_mode"] == "CHAT"
+    assert "MOCK CHAT" in r.json()["reply"]
+
+    # Session isolation: user B sees empty chat history
+    assert b.get("/api/chat").json()["messages"] == []
+    assert len(a.get("/api/chat").json()["messages"]) == 2
+
+    # Queuing and running an image job switches GPU mode back to IMAGE
+    jr = a.post(
+        "/api/jobs",
+        json={"prompt": "back to image mode", "width": 512, "height": 512, "steps": 1},
+        headers={"X-CSRF-Token": csrf_a},
+    )
+    assert jr.status_code == 201
+    assert run_once(settings, MockInferenceBackend(step_delay_sec=0.0)) is True
+    assert a.get("/api/chat/status").json()["gpu_mode"] == "IMAGE"
+
+    # Clear chat history
+    assert a.delete("/api/chat", headers={"X-CSRF-Token": csrf_a}).status_code == 200
+    assert a.get("/api/chat").json()["messages"] == []
+
+
+def test_phase2_edit_upload_gate(studio, monkeypatch: pytest.MonkeyPatch):
+    app, settings = studio
+    client = TestClient(app)
+    csrf = _login_user(client)
+
+    buf = io.BytesIO()
+    Image.new("RGB", (256, 256), (40, 80, 120)).save(buf, format="PNG")
+    png_bytes = buf.getvalue()
+
+    # Disabled by default
+    r_off = client.post(
+        "/api/jobs/edit",
+        data={"prompt": "make it sunset"},
+        files={"file": ("in.png", png_bytes, "image/png")},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r_off.status_code == 403
+
+    # Enabled queues an img2img job with sanitized input
+    monkeypatch.setenv("ENABLE_PHASE2_EDIT", "true")
+    get_settings.cache_clear()
+    r_on = client.post(
+        "/api/jobs/edit",
+        data={"prompt": "make it sunset"},
+        files={"file": ("in.png", png_bytes, "image/png")},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r_on.status_code == 201, r_on.text
+    assert r_on.json()["task_type"] == "img2img"
+    assert r_on.json()["model_id"] == "qwen_image_2_1_turbo_edit"
+    get_settings.cache_clear()
