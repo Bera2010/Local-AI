@@ -42,9 +42,18 @@ class Filter:
                     meta_params = dict(__metadata__.get("params") or {})
                     meta_params["tool_approval_mode"] = "ask"
                     __metadata__["params"] = meta_params
+            # Strictly disable web_search on Admin Control preset to block web prompt injection
+            features = dict(body.get("features") or {})
+            features["web_search"] = False
+            body["features"] = features
         else:
             if "office_files" not in tids:
                 tids.append("office_files")
+            # Always expose native search_web + fetch_url tools on regular chat
+            # (with native function calling, Qwen4 only invokes them when internet info is needed)
+            features = dict(body.get("features") or {})
+            features["web_search"] = True
+            body["features"] = features
 
         body["tool_ids"] = tids
         return body

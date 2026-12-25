@@ -2,7 +2,7 @@
 
 > **For incoming AI sessions / other accounts:** Read this file first before making changes. Keep this file up to date after every milestone per [`GEMINI.md`](GEMINI.md).
 
-**Last updated:** 2026-12-25 18:29 (+07:00)
+**Last updated:** 2026-12-25 19:02 (+07:00)
 **Repo:** `E:\Local-AI` (local Git, branch `main`)
 **Workspace rules:** Single-agent sequential work. **Strictly drive `E:` only** — no Docker Desktop/WSL2, no `C:` caches/temp/models.
 
@@ -66,7 +66,7 @@ E:\Local-AI\
     ├── ow_hooks\sitecustomize.py          # Auto-unloads Strata before ComfyUI + in-process Vietnamese Edge-TTS/gTTS (`edge://local`)
     ├── open_webui_office_tool.py          # Active Workspace Tool (`office_files`): Create & Edit Word/Excel + Create PowerPoint (.pptx)
     ├── open_webui_pc_control_tool.py      # Admin-Only Tool (`pc_system_control`): PC telemetry, VRAM unload, stop AI, shutdown/restart/sleep + cancel
-    ├── open_webui_default_guard_filter.py # Active Global Filter: scopes `office_files` vs Admin Control (`tool_approval_mode=ask`) + 32K guard
+    ├── open_webui_default_guard_filter.py # Active Global Filter: always-on native Web Search + `office_files` on regular chat, locks Admin Control (`tool_approval_mode=ask`, web off), 32K guard
     ├── comfyui_unload_strata_hook.py      # Tracked copy of ComfyUI custom_node auto-unloading Strata before /prompt
     ├── open_webui_gpu_switcher.py         # Optional Open WebUI Filter
     └── open_webui_free_gpu_action.py      # Optional 1-click Open WebUI Action to unload GPU
