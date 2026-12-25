@@ -57,10 +57,16 @@ E:\Local-AI\
 ## 3. Active Stack & Verified Ports
 | Service | Bind Address | Purpose / Settings |
 | :--- | :--- | :--- |
-| **Open WebUI `0.14.3`** | `127.0.0.1:3000` | Main UI (multi-user, chat, Markdown, RAG, Memory, Web Search, ComfyUI images). `DATA_DIR` & `HF_HOME` on `E:`, telemetry off, strict `CORS_ALLOW_ORIGIN`. |
-| **Caddy HTTPS Proxy** | `:8443` | `https://192.168.1.192:8443` → `127.0.0.1:3000` (only port exposed to LAN). |
-| **Strata `v0.2.42`** | `127.0.0.1:8190` | `qwen4-35b-a3b-ud-iq4_xs` (`32,768` ctx, `INT8 KV`, `--kv-grow`, `--vram-reserve-mib 512`, `--ram-keep-gib 12`, `--conversation-cache-mib 0`, `--adapt-async 1`, `--spec 3`, `lazy_load: true`, `idle_unload_s: 120`). ~`40.5 tok/s` warm with `~12 GiB` RAM free. |
+| **Open WebUI `0.14.3`** | `127.0.0.1:3000` | Main UI (multi-user, chat, Markdown, RAG, Memory, Web Search, ComfyUI images). `DATA_DIR`, `HF_HOME`, `.webui_secret_key` on `E:`, telemetry off, strict `CORS_ALLOW_ORIGIN`, background tags/follow-up/autocomplete disabled. |
+| **Caddy HTTPS Proxy** | `:8443` | `https://192.168.1.192:8443` → `127.0.0.1:3000` (state in `E:\Local-AI\data\caddy`, only port exposed to LAN). |
+| **Strata `v0.2.42`** | `127.0.0.1:8190` | `qwen4-35b-a3b-ud-iq4_xs` (`32,768` ctx, `INT8 KV`, `--kv-grow`, `--vram-reserve-mib 512`, `--ram-keep-gib 12`, `--conversation-cache-mib 0`, `--adapt-async 1`, `--spec 3`, `lazy_load: true`, `idle_unload_s: 60`). |
 | **ComfyUI `0.50.0`** | `127.0.0.1:8188` | Qwen-Image 2.1 Turbo (int8) via `extra_model_paths.yaml` (`TextEncodeQwenImage21` + `QwenImage21Cache int8`). |
+
+### Verified 32K Context Boundary Benchmark (with Open WebUI + ComfyUI + Desktop running)
+- **Min context (`34` prompt tok, `160` out):** `21.1 tok/s` decode (`8.89s` wall), GPU `10.5/12.2 GiB`, `57°C`.
+- **Near-max context (`28,036` prompt tok, `140` out):** **`2,111.3 tok/s` prefill**, **`22.2 tok/s` decode** (`19.66s` total), GPU `10.1/12.2 GiB` (`1.82 GiB` free), `56°C`, zero crash.
+- **Overflow (`36,023` prompt tok > `32,768`):** clean `400 invalid_request_error`, post-overflow `/v1/models` `200 OK`.
+- **RAM note:** Open WebUI (`torch` + `chromadb` + `sentence-transformers`) adds ~2 GiB baseline RAM compared to the removed FastAPI app; when free RAM before Strata load is `~12 GiB`, Strata falls back to disk-backed reads (`21–22 tok/s` steady across 34–28K tok). Closing heavy background apps (`>= 18–20 GiB` free) restores `40–60+ tok/s`.
 
 ## 4. First-Time Setup Checklist in Open WebUI (`http://127.0.0.1:3000`)
 1. Open `http://127.0.0.1:3000` (or `https://192.168.1.192:8443` on phone) and create the first Admin account.
@@ -71,8 +77,11 @@ E:\Local-AI\
    - Map nodes: `prompt` → node `5` (`prompt`), `seed` → node `6` (`seed`), `steps` → node `6` (`steps`), `model` → node `1` (`unet_name`).
 4. Optional 12 GB VRAM helper: import [`scripts/open_webui_gpu_switcher.py`](scripts/open_webui_gpu_switcher.py) under **Workspace → Functions** (Filter) to automatically call ComfyUI `POST /free` before chat; Strata already auto-unloads after `120s` idle (`idle_unload_s: 120`).
 
-## 5. Quick Start Commands
+## 5. Quick Start / Stop Commands
 ```powershell
-# Launch everything (4 windows: ComfyUI, Strata, Open WebUI, Caddy HTTPS)
+# Launch everything (idempotent — skips ports already running)
 powershell -ExecutionPolicy Bypass -File E:\Local-AI\scripts\start_all.ps1
+
+# Gracefully unload VRAM/RAM and stop all 4 services
+powershell -ExecutionPolicy Bypass -File E:\Local-AI\scripts\stop_all.ps1
 ```

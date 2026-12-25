@@ -17,7 +17,8 @@ if (-not (Test-Path $OwExe)) {
 
 New-Item -ItemType Directory -Force -Path $DataDir, $TempDir, $HfDir | Out-Null
 
-# Keep 100% of storage, caches, and temp on E:
+# Keep 100% of storage, caches, secret key, and temp on E:
+Set-Location $DataDir
 $env:DATA_DIR = $DataDir
 $env:HF_HOME = $HfDir
 $env:SENTENCE_TRANSFORMERS_HOME = Join-Path $DataDir "st_cache"
@@ -40,6 +41,12 @@ $env:IMAGE_GENERATION_ENGINE = "comfyui"
 $env:COMFYUI_BASE_URL = "http://127.0.0.1:8188"
 $env:ENABLE_WEB_SEARCH = "true"
 $env:WEB_SEARCH_ENGINE = "duckduckgo"
+
+# Disable background LLM spam so single-GPU Strata stays responsive
+$env:ENABLE_TITLE_GENERATION = "true"
+$env:ENABLE_TAGS_GENERATION = "false"
+$env:ENABLE_FOLLOW_UP_GENERATION = "false"
+$env:ENABLE_AUTOCOMPLETE_GENERATION = "false"
 
 Write-Host "Starting Open WebUI on http://127.0.0.1:$Port (DATA_DIR=$DataDir) ..." -ForegroundColor Cyan
 & $OwExe serve --host 127.0.0.1 --port $Port

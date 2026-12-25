@@ -40,7 +40,7 @@ from pathlib import Path
 p = Path(r'$Profile')
 cfg = json.loads(p.read_text(encoding='utf-8'))
 keep = '$keepGiB'
-cfg['idle_unload_s'] = 120
+cfg['idle_unload_s'] = 60
 for key in ('args', 'args_written'):
     arr = cfg.get(key)
     if not isinstance(arr, list):

@@ -1,4 +1,5 @@
-# Starts all 4 services in separate PowerShell windows (100% on drive E:):
+# Idempotent launcher for all 4 services (100% on drive E:):
+# Skips any service whose port is already listening.
 #   1. ComfyUI 0.50.0  -> http://127.0.0.1:8188 (loopback only)
 #   2. Strata Qwen4    -> http://127.0.0.1:8190 (loopback only)
 #   3. Open WebUI      -> http://127.0.0.1:3000 (loopback only)
@@ -6,11 +7,23 @@
 $ErrorActionPreference = "Stop"
 $s = "E:\Local-AI\scripts"
 
-Start-Process powershell -ArgumentList "-NoExit", "-ExecutionPolicy", "Bypass", "-File", "$s\start_comfyui_safe.ps1"
-Start-Process powershell -ArgumentList "-NoExit", "-ExecutionPolicy", "Bypass", "-File", "$s\start_strata.ps1"
-Start-Process powershell -ArgumentList "-NoExit", "-ExecutionPolicy", "Bypass", "-File", "$s\start_open_webui.ps1"
-Start-Process powershell -ArgumentList "-NoExit", "-ExecutionPolicy", "Bypass", "-File", "$s\start_https_proxy.ps1"
+$services = @(
+    @{ Name = "ComfyUI";    Port = 8188; Script = "$s\start_comfyui_safe.ps1" },
+    @{ Name = "Strata";     Port = 8190; Script = "$s\start_strata.ps1" },
+    @{ Name = "Open WebUI"; Port = 3000; Script = "$s\start_open_webui.ps1" },
+    @{ Name = "Caddy LAN";  Port = 8443; Script = "$s\start_https_proxy.ps1" }
+)
 
-Write-Host "Launched ComfyUI (:8188), Strata (:8190), Open WebUI (:3000), and Caddy HTTPS (:8443)." -ForegroundColor Green
-Write-Host "Open on PC:    http://127.0.0.1:3000" -ForegroundColor Cyan
-Write-Host "Open on Phone: https://192.168.1.192:8443" -ForegroundColor Cyan
+foreach ($svc in $services) {
+    $listening = Get-NetTCPConnection -LocalPort $svc.Port -State Listen -ErrorAction SilentlyContinue
+    if ($listening) {
+        Write-Host "[SKIP] $($svc.Name) already running on port $($svc.Port)." -ForegroundColor Yellow
+    } else {
+        Write-Host "[START] $($svc.Name) (port $($svc.Port))..." -ForegroundColor Cyan
+        Start-Process powershell -ArgumentList "-NoExit", "-ExecutionPolicy", "Bypass", "-File", $svc.Script
+    }
+}
+
+Write-Host ""
+Write-Host "PC:    http://127.0.0.1:3000" -ForegroundColor Green
+Write-Host "Phone: https://192.168.1.192:8443" -ForegroundColor Green
