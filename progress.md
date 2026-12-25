@@ -48,13 +48,14 @@ Authoritative doc: [`docs/final_stack_decisions.md`](docs/final_stack_decisions.
 - [x] Frontend React + Vite + TypeScript (`frontend/`):
   - `LoginView`, `GenerateView`, `AdminView`, dark responsive layout.
   - Built cleanly via `npm.cmd run build` (`frontend/dist/`).
-- [x] Minimal smoke tests (`backend/tests/test_smoke.py`): **3/3 passed** (1.87s).
-- [x] Local Git repo initialized on `main` with `.gitignore` and initial commit (`aded319`, 58 files).
+- [x] Minimal smoke tests (`backend/tests/test_smoke.py`): **4/4 passed** (includes mock lifecycle, cross-session isolation, cancel, upload validation, admin step-up/invite/backup, and ComfyUI `QwenImage21Cache` + `TextEncodeQwenImage21` graph check).
+- [x] Local Git repo initialized on `main` with `.gitignore` and commits (`aded319`, `8ddaf5d`).
+- [x] Created local `E:\Local-AI\.env` (gitignored) with random `CSRF_SECRET` and initialized `E:\Local-AI\data\studio.db`.
+- [x] Verified exact `TextEncodeQwenImage21` and `QwenImage21Cache` signatures in ComfyUI `0.50.0` `nodes_qwen.py` and fixed `comfyui_backend.py` (single encode node outputting `(positive, negative, 64-ch latent)`, `CLIPLoader` `type=qwen_image`, `QwenImage21Cache` `int8`, optional `img2img` `LoadImage` wiring).
 
 ## 4. Not Yet Done / Next Steps
-1. **Local runtime setup (Mock Mode):**
-   - Copy `.env.example` to `.env`, set `CSRF_SECRET`.
-   - Run `python -m app.cli set-credentials --role admin` and `--role user`.
+1. **Set login credentials & smoke-test live UI (Mock Mode):**
+   - Run `python -m app.cli set-credentials --role admin` and `--role user` (`.env` and `studio.db` are already initialized).
    - Launch with `E:\Local-AI\scripts\start_studio.ps1 -Backend mock` and verify UI at `http://127.0.0.1:8000`.
 2. **Real ComfyUI + Qwen-Image 2.1 Turbo:**
    - Download the 3 model files from `Comfy-Org/Qwen-Image-2.1` into `E:\Local-AI\models\{diffusion_models,text_encoders,vae}`:
@@ -62,8 +63,7 @@ Authoritative doc: [`docs/final_stack_decisions.md`](docs/final_stack_decisions.
      - `qwen3vl_8b_int8_convrot.safetensors`
      - `qwen_image_2.1_vae_bf16.safetensors`
    - Record SHA-256, file sizes, and license.
-   - Verify exact `TextEncodeQwenImage21` node inputs against ComfyUI `0.50.0` exported API workflow and update `backend/app/worker/backends/comfyui_backend.py` if needed.
-   - Run one end-to-end real image job (`-Backend comfyui`).
+   - Run one end-to-end real image job (`-Backend comfyui`). (Note: `TextEncodeQwenImage21` emits a square latent for `txt2img`; if custom non-square `txt2img` ratios are needed, add a matching 64-ch empty latent or exported ComfyUI workflow JSON.)
 3. **LAN HTTPS & Phone Test:**
    - Run `scripts/generate_local_cert.ps1` and reverse proxy (e.g. Caddy) on `:8443 -> 127.0.0.1:8000`.
    - Test login + 1 job from phone at `https://192.168.1.192:8443` and confirm port `8188` is unreachable from LAN.

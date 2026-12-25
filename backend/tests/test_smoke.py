@@ -200,3 +200,32 @@ def test_admin_stepup_and_invite_flow(studio):
         headers={"X-CSRF-Token": gcsrf},
     )
     assert gl.status_code == 200
+
+
+def test_comfyui_qwen21_workflow_graph(studio):
+    from app.worker.backends.base import JobRequest
+    from app.worker.backends.comfyui_backend import ComfyUIBackend
+
+    _app, settings = studio
+    backend = ComfyUIBackend(settings)
+    wf = backend._build_workflow(
+        JobRequest(
+            job_id="abc123",
+            task_type="txt2img",
+            model_id="qwen_image_2_1_turbo_t2i",
+            prompt="a lantern at night",
+            negative_prompt="blurry",
+            width=1024,
+            height=1024,
+            steps=8,
+            cfg=1.0,
+            seed=42,
+        )
+    )
+    assert wf["2"]["class_type"] == "QwenImage21Cache"
+    assert wf["5"]["class_type"] == "TextEncodeQwenImage21"
+    assert wf["5"]["inputs"]["prompt"] == "a lantern at night"
+    assert wf["5"]["inputs"]["negative_prompt"] == "blurry"
+    assert wf["6"]["inputs"]["positive"] == ["5", 0]
+    assert wf["6"]["inputs"]["negative"] == ["5", 1]
+    assert wf["6"]["inputs"]["latent_image"] == ["5", 2]

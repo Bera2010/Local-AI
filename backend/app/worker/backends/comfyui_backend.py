@@ -25,14 +25,25 @@ class ComfyUIBackend:
             if "base" in job.model_id
             else "qwen_image_2.1_turbo_int8_convrot.safetensors"
         )
-        # NOTE: Node input signatures should be confirmed against the exported
-        # ComfyUI 0.50.0 Qwen-Image 2.1 API workflow template once the 3 model files are downloaded.
-        return {
+        resolution = max(256, min(2048, (max(job.width, job.height) // 32) * 32))
+        # Exact node signatures verified against ComfyUI 0.50.0
+        # comfy_extras/nodes_qwen.py (TextEncodeQwenImage21 + QwenImage21Cache).
+        encode_inputs: dict[str, Any] = {
+            "clip": ["3", 0],
+            "prompt": job.prompt,
+            "negative_prompt": job.negative_prompt,
+            "resolution": resolution,
+        }
+        workflow: dict[str, Any] = {
             "1": {
                 "class_type": "UNETLoader",
                 "inputs": {"unet_name": unet_name, "weight_dtype": "default"},
             },
             "2": {
+                "class_type": "QwenImage21Cache",
+                "inputs": {"model": ["1", 0], "device": "auto", "dtype": "int8"},
+            },
+            "3": {
                 "class_type": "CLIPLoader",
                 "inputs": {
                     "clip_name": "qwen3vl_8b_int8_convrot.safetensors",
@@ -40,46 +51,46 @@ class ComfyUIBackend:
                     "device": "default",
                 },
             },
-            "3": {
+            "4": {
                 "class_type": "VAELoader",
                 "inputs": {"vae_name": "qwen_image_2.1_vae_bf16.safetensors"},
             },
-            "4": {
-                "class_type": "TextEncodeQwenImage21",
-                "inputs": {"clip": ["2", 0], "prompt": job.prompt},
-            },
             "5": {
                 "class_type": "TextEncodeQwenImage21",
-                "inputs": {"clip": ["2", 0], "prompt": job.negative_prompt},
+                "inputs": encode_inputs,
             },
             "6": {
-                "class_type": "EmptySD3LatentImage",
-                "inputs": {"width": job.width, "height": job.height, "batch_size": 1},
-            },
-            "7": {
                 "class_type": "KSampler",
                 "inputs": {
-                    "model": ["1", 0],
+                    "model": ["2", 0],
                     "seed": job.seed,
                     "steps": job.steps,
                     "cfg": job.cfg,
                     "sampler_name": "euler",
                     "scheduler": "simple",
-                    "positive": ["4", 0],
-                    "negative": ["5", 0],
-                    "latent_image": ["6", 0],
+                    "positive": ["5", 0],
+                    "negative": ["5", 1],
+                    "latent_image": ["5", 2],
                     "denoise": 1.0,
                 },
             },
-            "8": {
+            "7": {
                 "class_type": "VAEDecode",
-                "inputs": {"samples": ["7", 0], "vae": ["3", 0]},
+                "inputs": {"samples": ["6", 0], "vae": ["4", 0]},
             },
-            "9": {
+            "8": {
                 "class_type": "SaveImage",
-                "inputs": {"images": ["8", 0], "filename_prefix": f"studio_{job.job_id}"},
+                "inputs": {"images": ["7", 0], "filename_prefix": f"studio_{job.job_id}"},
             },
         }
+        if job.task_type == "img2img" and job.input_path is not None:
+            encode_inputs["vae"] = ["4", 0]
+            encode_inputs["images"] = {"image_1": ["9", 0]}
+            workflow["9"] = {
+                "class_type": "LoadImage",
+                "inputs": {"image": str(job.input_path)},
+            }
+        return workflow
 
     def generate(
         self,
