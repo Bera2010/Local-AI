@@ -1,13 +1,13 @@
-# Starts Strata v0.2.42 OpenAI-compatible server on 127.0.0.1:8190 ONLY (loopback).
-# Uses Qwen4-35B-A3B UD-IQ4_XS with INT8 KV cache, 16K context, direct NVMe PLE, 2 GiB VRAM reserve.
+# Starts Strata (Qwen4-35B-A3B UD-IQ4_XS) on 127.0.0.1:8190 ONLY (loopback).
+# Configured with lazy_load=true, idle_unload_s=600, INT8 KV, MTP on, 16K ctx, 2 GiB VRAM reserve.
 $ErrorActionPreference = "Stop"
 
 $Py = "E:\Local-AI\.venv\Scripts\python.exe"
 $StrataPy = "E:\Local-AI\runtimes\strata\control\strata.py"
-$Profile = "E:\Local-AI\scripts\strata_qwen4.json"
+$Profile = "E:\Local-AI\runtimes\strata\control\strata-qwen4-35b-a3b-ud-iq4_xs.json"
 
-if (-not (Test-Path $StrataPy)) {
-    throw "Strata not found at $StrataPy"
+if (-not (Test-Path $Profile)) {
+    throw "Strata profile not found at $Profile"
 }
 
 Write-Host "Starting Strata (Qwen4-35B-A3B UD-IQ4_XS) on http://127.0.0.1:8190 ..." -ForegroundColor Cyan

@@ -68,16 +68,15 @@ Authoritative doc: [`docs/final_stack_decisions.md`](docs/final_stack_decisions.
 - [x] **HTTPS LAN proxy ready:** downloaded portable `caddy.exe` (`v2.11.9`) & `mkcert.exe` (`v1.4.4`) into `E:\Local-AI\runtimes\tools\`, generated `data\certs\studio.crt` + `studio.key` (valid until `2029-03-25` for `localhost`, `127.0.0.1`, `192.168.1.192`), validated `scripts/Caddyfile`, added `scripts/start_https_proxy.ps1`.
 - [x] Local credentials configured by user (`admin` and `user`).
 
+- [x] **Real ComfyUI + Qwen-Image 2.1 Turbo tested end-to-end by user** (first image generated successfully on RTX 5070).
+- [x] **Strata `Qwen4-35B-A3B UD-IQ4_XS` fully prepared** via `setup.py` (`strata-q4-lite 0.1.94` CUDA 13 engine, tokenizer, prepared `trunk40-UD-IQ4_XS.gguf`, `mtp-rt` draft layer, `lazy_load: true`, `idle_unload_s: 600`, `127.0.0.1:8190`). `scripts/start_strata.ps1` points to the generated profile.
+- [x] Chat UX updated: **Enter to send**, **Shift+Enter for newline** (`ChatView.tsx`, commit `9e1c8ed`).
+
 ## 4. Not Yet Done / Next Steps
-1. **Test real ComfyUI + Qwen-Image 2.1 Turbo (all 3 weights already downloaded!):**
-   - Terminal 1: `powershell -ExecutionPolicy Bypass -File E:\Local-AI\scripts\start_comfyui_safe.ps1`
-   - Terminal 2: `powershell -ExecutionPolicy Bypass -File E:\Local-AI\scripts\start_studio.ps1 -Backend comfyui`
-   - Run 1 real image job at `http://127.0.0.1:8000` and verify ComfyUI `output/` & `/history` are scrubbed.
-2. **Finish Strata first-time tokenizer/pack prep (2 shards already downloaded!):**
-   - Run Strata's setup once to generate the prepared tokenizer/pack JSON for `Qwen4-35B-A3B-UD-IQ4_XS` (or set `"tokenizer"` in `scripts/strata_qwen4.json` to the generated folder).
-   - Start with `powershell -ExecutionPolicy Bypass -File E:\Local-AI\scripts\start_strata.ps1` (loopback `127.0.0.1:8190`).
-   - Test one chat → image → chat switch end to end.
-3. **Test HTTPS LAN from phone:**
+1. **Test live Chat (Strata `127.0.0.1:8190`) + `IMAGE` ↔ `CHAT` switch:**
+   - Run `powershell -ExecutionPolicy Bypass -File E:\Local-AI\scripts\start_strata.ps1`
+   - Restart Studio backend (so updated `chat_backend.py` loads) and test Chat tab + switching back to Generate.
+2. **Test HTTPS LAN from phone:**
    - Optionally run `E:\Local-AI\runtimes\tools\mkcert.exe -install` once for trusted desktop CA.
    - Start proxy: `powershell -ExecutionPolicy Bypass -File E:\Local-AI\scripts\start_https_proxy.ps1`
    - Test `https://192.168.1.192:8443` from phone and confirm port `8188` and `8190` are unreachable from LAN.

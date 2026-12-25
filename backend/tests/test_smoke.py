@@ -22,6 +22,7 @@ def studio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("DATA_DIR", str(data_dir))
     monkeypatch.setenv("MODELS_DIR", str(models_dir))
     monkeypatch.setenv("INFERENCE_BACKEND", "mock")
+    monkeypatch.setenv("ENABLE_CHAT_PHASE15", "false")
     monkeypatch.setenv("COOKIE_SECURE", "false")
     monkeypatch.setenv("CSRF_SECRET", "test-secret-key-for-smoke-tests")
     get_settings.cache_clear()

@@ -56,12 +56,13 @@ class StrataChatBackend:
 
     def reply(self, messages: list[dict[str, str]], reasoning: bool = False) -> str:
         payload: dict = {
-            "model": "Qwen4-35B-A3B",
+            "model": "qwen4-35b-a3b-ud-iq4_xs",
             "messages": messages,
             "temperature": 0.6 if reasoning else 0.7,
+            "reasoning_effort": "xhigh" if reasoning else "low",
             "stream": False,
         }
-        with httpx.Client(base_url=self.base_url, timeout=120.0) as client:
+        with httpx.Client(base_url=self.base_url, timeout=300.0) as client:
             resp = client.post("/v1/chat/completions", json=payload)
             resp.raise_for_status()
             data = resp.json()
