@@ -29,7 +29,9 @@ ROOT = Path(r"E:\Local-AI")
 SCRIPTS = ROOT / "scripts"
 RUN_DIR = ROOT / "data" / "run"
 LOG_DIR = ROOT / "data" / "logs"
+REPORT_HTML = ROOT / "data" / "reports" / "update_report_latest.html"
 REPORT_MD = ROOT / "data" / "reports" / "update_report_latest.md"
+UPDATE_STATE_JSON = ROOT / "data" / "reports" / "update_state.json"
 SETTINGS_FILE = RUN_DIR / "manager_settings.json"
 
 PC_URL = "http://127.0.0.1:3000"
@@ -63,7 +65,7 @@ def _port_open(port: int) -> bool:
         return False
 
 
-def _make_icon_image(state: str) -> Image.Image:
+def _make_icon_image(state: str, has_updates: bool = False) -> Image.Image:
     colors = {
         "full": (34, 197, 94),       # Green
         "chat": (56, 189, 248),      # Sky Blue
@@ -75,6 +77,9 @@ def _make_icon_image(state: str) -> Image.Image:
     draw = ImageDraw.Draw(img)
     draw.ellipse((4, 4, 60, 60), fill=(15, 23, 42, 255), outline=fill, width=6)
     draw.ellipse((18, 18, 46, 46), fill=fill)
+    if has_updates:
+        # Orange notification badge in top-right corner when updates are available
+        draw.ellipse((40, 2, 62, 24), fill=(249, 115, 22, 255), outline=(15, 23, 42, 255), width=3)
     return img
 
 
@@ -92,6 +97,7 @@ class TrayManager:
         self.settings = self._load_settings()
         self.busy = False
         self.state = self._detect_state()
+        self.updates_count = self._read_updates_count()
         self.last_activity_ts = time.time()
         self._file_mtimes = self._snapshot_mtimes()
         self._stop_event = threading.Event()
@@ -148,6 +154,15 @@ class TrayManager:
             return "chat"
         return "stopped"
 
+    def _read_updates_count(self) -> int:
+        if not UPDATE_STATE_JSON.is_file():
+            return 0
+        try:
+            d = json.loads(UPDATE_STATE_JSON.read_text(encoding="utf-8"))
+            return len(d.get("updates_found") or [])
+        except Exception:
+            return 0
+
     def _status_label(self) -> str:
         st_map = {
             "full": "Đang chạy (Full: Chat + Ảnh)",
@@ -160,12 +175,13 @@ class TrayManager:
         if self.state in ("full", "chat") and self.settings.get("auto_stop_2h_enabled"):
             rem_min = max(0, int((IDLE_LIMIT_SECONDS - (time.time() - self.last_activity_ts)) / 60))
             idle_info = f" (còn ~{rem_min}p)"
-        return f"Local AI: {st_map.get(self.state, self.state)} | Tự tắt 2h: {auto_lbl}{idle_info}"
+        upd_info = f" | 🆕 {self.updates_count} update" if self.updates_count > 0 else ""
+        return f"Local AI: {st_map.get(self.state, self.state)} | Tự tắt 2h: {auto_lbl}{idle_info}{upd_info}"
 
     def _refresh_icon(self) -> None:
         if self.icon is None:
             return
-        self.icon.icon = _make_icon_image(self.state)
+        self.icon.icon = _make_icon_image(self.state, has_updates=self.updates_count > 0)
         self.icon.title = self._status_label()[:127]
         try:
             self.icon.update_menu()
@@ -271,8 +287,9 @@ class TrayManager:
 
     def on_check_updates(self, icon=None, item=None) -> None:
         self._notify("Kiểm tra cập nhật", "Đang kiểm tra Open WebUI, Strata, ComfyUI và model Qwen...")
-        threading.Thread(
-            target=lambda: subprocess.run(
+
+        def _run_chk():
+            subprocess.run(
                 [
                     "powershell", "-NoProfile", "-WindowStyle", "Hidden",
                     "-ExecutionPolicy", "Bypass", "-File", str(SCRIPTS / "check_updates.ps1"),
@@ -280,12 +297,16 @@ class TrayManager:
                 ],
                 creationflags=CREATE_NO_WINDOW,
                 check=False,
-            ),
-            daemon=True,
-        ).start()
+            )
+            self.updates_count = self._read_updates_count()
+            self._refresh_icon()
+
+        threading.Thread(target=_run_chk, daemon=True).start()
 
     def on_open_report(self, icon=None, item=None) -> None:
-        if REPORT_MD.is_file():
+        if REPORT_HTML.is_file():
+            webbrowser.open(REPORT_HTML.as_uri())
+        elif REPORT_MD.is_file():
             os.startfile(str(REPORT_MD))
         else:
             self.on_check_updates()
@@ -306,10 +327,12 @@ class TrayManager:
                 continue
 
             new_state = self._detect_state()
-            if new_state != self.state:
+            new_upd = self._read_updates_count()
+            if new_state != self.state or new_upd != self.updates_count:
                 if self.state == "stopped" and new_state in ("full", "chat"):
                     self.last_activity_ts = time.time()
                 self.state = new_state
+                self.updates_count = new_upd
                 self._refresh_icon()
 
             # Track real activity (DB writes / LLM log / ComfyUI log)
@@ -337,6 +360,11 @@ class TrayManager:
     def run(self) -> None:
         menu = pystray.Menu(
             pystray.MenuItem(lambda item: self._status_label(), None, enabled=False),
+            pystray.MenuItem(
+                lambda item: f"🆕 Có {self.updates_count} bản cập nhật mới — Bấm xem báo cáo",
+                self.on_open_report,
+                visible=lambda item: self.updates_count > 0,
+            ),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("🟢 Bật Full (Chat + Ảnh)", self.on_start_full),
             pystray.MenuItem("⚡ Bật Chỉ Chat (Nhẹ RAM)", self.on_start_chat_only),
@@ -360,7 +388,7 @@ class TrayManager:
 
         self.icon = pystray.Icon(
             "LocalAI_BERA",
-            _make_icon_image(self.state),
+            _make_icon_image(self.state, has_updates=self.updates_count > 0),
             self._status_label()[:127],
             menu,
         )

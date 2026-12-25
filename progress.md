@@ -2,7 +2,7 @@
 
 > **For incoming AI sessions / other accounts:** Read this file first before making changes. Keep this file up to date after every milestone per [`GEMINI.md`](GEMINI.md).
 
-**Last updated:** 2026-12-25 18:00 (+07:00)
+**Last updated:** 2026-12-25 18:02 (+07:00)
 **Repo:** `E:\Local-AI` (local Git, branch `main`)
 **Workspace rules:** Single-agent sequential work. **Strictly drive `E:` only** — no Docker Desktop/WSL2, no `C:` caches/temp/models.
 
@@ -112,7 +112,7 @@ E:\Local-AI\
 
 ## 5. On-Demand Management & Weekly Updates (0 RAM / 0 VRAM when OFF)
 - **System Tray Icon:** Open **Start Menu → Local AI → Local AI Tray Manager** (or `E:\Local-AI\Shortcuts\Local AI Tray Manager.lnk`) — right-click for **Bật Full**, **Bật Chỉ Chat (Nhẹ RAM)**, **Tắt sạch**, **Giải phóng VRAM ngay**, **Tự động tắt sau 2 giờ rảnh** (checkbox toggle, **default OFF**, saved in `data\run\manager_settings.json`), and **Kiểm tra cập nhật ngay**.
-- **Weekly Update Checker:** Windows Task Scheduler **`LocalAI-WeeklyUpdateCheck`** runs every **Sunday 10:00 AM** (`StartWhenAvailable=True`, 0 background RAM), checks Open WebUI (PyPI), Strata (GitHub), ComfyUI (GitHub), and official `Qwen`/`Comfy-Org`/`unsloth` Hugging Face repos, writes `E:\Local-AI\data\reports\update_report_latest.md`, and notifies only when updates exist (never auto-overwrites).
+- **Weekly Update Checker:** Windows Task Scheduler **`LocalAI-WeeklyUpdateCheck`** runs every **Sunday 10:00 AM** (`StartWhenAvailable=True`, 0 background RAM), checks Open WebUI (PyPI + GitHub Release Notes), Strata (GitHub), ComfyUI (GitHub), and official `Qwen`/`Comfy-Org`/`unsloth` Hugging Face repos, writes both Markdown + dark-mode browser HTML (`E:\Local-AI\data\reports\update_report_latest.html`), displays an orange badge + top menu banner in **Tray Icon** whenever updates exist, and notifies only when updates exist (never auto-overwrites).
 - **Pre-Release Review Verified:** Fixed `check_updates.py` to query official `Qwen` & `Comfy-Org` HF authors directly, upgraded `tray_manager.py` 2h idle detection to read `MAX(updated_at)` from SQLite `chat` table (immune to background WAL/tab polling), guarded `Mở trên PC` when services are stopped, and extended Windows 11 toast visibility (`4s`). Confirmed 0 `C:` leakage (`AppData\Local\Strata`, `AppData\Roaming\Caddy`, `.cache\huggingface`, `.cache\whisper` all absent).
 ```powershell
 # Launch Full (hidden, waits for /health, opens browser) or Chat-Only

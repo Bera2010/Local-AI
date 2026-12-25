@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import html
 import importlib.metadata
 import json
 import os
@@ -20,6 +21,7 @@ import httpx
 
 REPORT_DIR = Path(r"E:\Local-AI\data\reports")
 REPORT_MD = REPORT_DIR / "update_report_latest.md"
+REPORT_HTML = REPORT_DIR / "update_report_latest.html"
 STATE_JSON = REPORT_DIR / "update_state.json"
 NOTIFY_PS1 = Path(r"E:\Local-AI\scripts\notify_toast.ps1")
 
@@ -92,14 +94,26 @@ def check_all() -> dict:
     }
 
     with httpx.Client(timeout=12.0, headers=headers, follow_redirects=True) as client:
-        # 1. Open WebUI (PyPI)
-        ow_latest, ow_url, ow_err = "unknown", "https://github.com/open-webui/open-webui/releases", ""
+        def _short_notes(body: str) -> str:
+            lines = [ln.strip() for ln in (body or "").splitlines() if ln.strip() and not ln.strip().startswith("<!--")]
+            return "\n".join(lines[:10])[:650]
+
+        # 1. Open WebUI (PyPI + GitHub Release Notes)
+        ow_latest, ow_url, ow_notes, ow_err = "unknown", "https://github.com/open-webui/open-webui/releases", "", ""
         try:
             r = client.get("https://pypi.org/pypi/open-webui/json")
             r.raise_for_status()
             ow_latest = r.json()["info"]["version"]
         except Exception as e:
             ow_err = str(e)
+        try:
+            rg = client.get("https://api.github.com/repos/open-webui/open-webui/releases/latest")
+            if rg.status_code == 200:
+                gd = rg.json()
+                ow_url = gd.get("html_url") or ow_url
+                ow_notes = _short_notes(gd.get("body") or "")
+        except Exception:
+            pass
         ow_up = _is_newer(ow_latest, installed["open_webui"])
         results["components"].append({
             "name": "Open WebUI",
@@ -107,19 +121,21 @@ def check_all() -> dict:
             "latest": ow_latest,
             "has_update": ow_up,
             "url": ow_url,
+            "notes": ow_notes,
             "error": ow_err,
         })
         if ow_up:
             results["updates_found"].append(f"Open WebUI {installed['open_webui']} -> {ow_latest}")
 
         # 2. Strata (GitHub Niko1221/Strata)
-        st_latest, st_url, st_err = "unknown", "https://github.com/Niko1221/Strata/releases", ""
+        st_latest, st_url, st_notes, st_err = "unknown", "https://github.com/Niko1221/Strata/releases", "", ""
         try:
             r = client.get("https://api.github.com/repos/Niko1221/Strata/releases/latest")
             r.raise_for_status()
             d = r.json()
             st_latest = (d.get("tag_name") or "").lstrip("vV")
             st_url = d.get("html_url") or st_url
+            st_notes = _short_notes(d.get("body") or "")
         except Exception as e:
             st_err = str(e)
         st_up = _is_newer(st_latest, installed["strata"])
@@ -129,19 +145,21 @@ def check_all() -> dict:
             "latest": st_latest,
             "has_update": st_up,
             "url": st_url,
+            "notes": st_notes,
             "error": st_err,
         })
         if st_up:
             results["updates_found"].append(f"Strata {installed['strata']} -> {st_latest}")
 
         # 3. ComfyUI (GitHub comfyanonymous/ComfyUI)
-        cf_latest, cf_url, cf_err = "unknown", "https://github.com/comfyanonymous/ComfyUI/releases", ""
+        cf_latest, cf_url, cf_notes, cf_err = "unknown", "https://github.com/comfyanonymous/ComfyUI/releases", "", ""
         try:
             r = client.get("https://api.github.com/repos/comfyanonymous/ComfyUI/releases/latest")
             r.raise_for_status()
             d = r.json()
             cf_latest = (d.get("tag_name") or "").lstrip("vV")
             cf_url = d.get("html_url") or cf_url
+            cf_notes = _short_notes(d.get("body") or "")
         except Exception as e:
             cf_err = str(e)
         cf_up = _is_newer(cf_latest, installed["comfyui"])
@@ -151,6 +169,7 @@ def check_all() -> dict:
             "latest": cf_latest,
             "has_update": cf_up,
             "url": cf_url,
+            "notes": cf_notes,
             "error": cf_err,
         })
         if cf_up:
@@ -279,7 +298,88 @@ def write_report(data: dict) -> Path:
 
     REPORT_MD.write_text("\n".join(lines) + "\n", encoding="utf-8")
     STATE_JSON.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-    return REPORT_MD
+
+    # Build clean dark-mode HTML report for 1-click browser viewing from Tray Icon
+    e = html.escape
+    comp_rows = []
+    notes_cards = []
+    for c in data["components"]:
+        if c.get("error"):
+            badge = '<span class="badge warn">Lỗi kiểm tra</span>'
+        elif c["has_update"]:
+            badge = '<span class="badge new">CÓ BẢN MỚI</span>'
+        else:
+            badge = '<span class="badge ok">Mới nhất</span>'
+        comp_rows.append(
+            f"<tr><td>{e(c['name'])}</td><td><code>{e(c['installed'])}</code></td>"
+            f"<td><code>{e(c['latest'])}</code></td><td>{badge}</td>"
+            f"<td><a href='{e(c['url'])}' target='_blank'>Release notes ↗</a></td></tr>"
+        )
+        if c.get("notes"):
+            notes_cards.append(
+                f"<details {'open' if c['has_update'] else ''}><summary>{e(c['name'])} — v{e(c['latest'])} Changelog</summary>"
+                f"<pre>{e(c['notes'])}</pre></details>"
+            )
+
+    llm_items = "".join(
+        f"<li><a href='{e(m['url'])}' target='_blank'><code>{e(m['id'])}</code></a> <span class='muted'>({e(m['last_modified'])})</span></li>"
+        for m in data.get("qwen_llm_new_models", [])[:8]
+    )
+    img_items = "".join(
+        f"<li><a href='{e(m['url'])}' target='_blank'><code>{e(m['id'])}</code></a> <span class='muted'>({e(m['last_modified'])})</span></li>"
+        for m in data.get("qwen_image_models", [])[:8]
+    )
+    if qr.get("error"):
+        qr_html = f"<p class='warn-txt'>⚠️ Không kiểm tra được {e(PINNED_QWEN4_REPO)}: {e(qr['error'])}</p>"
+    else:
+        qr_badge = '<span class="badge new">Repo có commit mới</span>' if qr.get("changed") else '<span class="badge ok">Đúng bản mới nhất</span>'
+        qr_html = (
+            f"<p><strong>Repo đang dùng:</strong> <a href='{e(qr.get('url', ''))}' target='_blank'><code>{e(qr.get('repo', ''))}</code></a> "
+            f"— SHA <code>{e(qr.get('installed_sha', ''))}</code> vs <code>{e(qr.get('latest_sha', ''))}</code> "
+            f"({e(qr.get('last_modified', ''))}) {qr_badge}</p>"
+        )
+
+    if data["updates_found"]:
+        banner = (
+            f"<div class='banner new'><strong>🆕 Phát hiện {len(data['updates_found'])} mục có cập nhật mới:</strong><ul>"
+            + "".join(f"<li>{e(u)}</li>" for u in data["updates_found"])
+            + "</ul><p class='muted'>Hệ thống chỉ báo cáo và không tự ghi đè để tránh ảnh hưởng cấu hình hiện tại.</p></div>"
+        )
+    else:
+        banner = "<div class='banner ok'><strong>✅ Toàn bộ phần mềm và model chính đều đang ở bản mới nhất.</strong></div>"
+
+    html_doc = f"""<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><title>Báo cáo Cập nhật — Local AI</title>
+<style>
+body{{font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#0f172a;color:#e2e8f0;max-width:940px;margin:28px auto;padding:0 20px;line-height:1.55}}
+h1{{margin-bottom:4px;font-size:1.6rem}} h2{{margin-top:26px;font-size:1.15rem;color:#93c5fd;border-bottom:1px solid #1e293b;padding-bottom:6px}}
+a{{color:#38bdf8;text-decoration:none}} a:hover{{text-decoration:underline}}
+code{{background:#1e293b;padding:2px 6px;border-radius:5px;font-size:.9em}}
+table{{width:100%;border-collapse:collapse;margin-top:10px;background:#111c33;border-radius:10px;overflow:hidden}}
+th,td{{padding:10px 12px;border-bottom:1px solid #1e293b;text-align:left}} th{{background:#1e293b;color:#cbd5e1}}
+.badge{{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.82rem;font-weight:600}}
+.badge.ok{{background:#064e3b;color:#6ee7b7}} .badge.new{{background:#7c2d12;color:#fdba74}} .badge.warn{{background:#713f12;color:#fde047}}
+.banner{{padding:14px 16px;border-radius:10px;margin:16px 0}}
+.banner.ok{{background:#064e3b66;border:1px solid #10b981}} .banner.new{{background:#7c2d1266;border:1px solid #f97316}}
+.muted{{color:#94a3b8;font-size:.9rem}} ul{{margin:8px 0 0 18px}} li{{margin:4px 0}}
+details{{background:#111c33;border:1px solid #1e293b;border-radius:8px;padding:10px 14px;margin:8px 0}}
+summary{{cursor:pointer;font-weight:600;color:#cbd5e1}} pre{{white-space:pre-wrap;font-size:.85rem;color:#cbd5e1;margin-top:8px}}
+</style></head><body>
+<h1>🔄 Báo cáo Kiểm tra Cập nhật — Local AI</h1>
+<div class="muted">Thời điểm kiểm tra: <strong>{e(data['checked_at'])}</strong> · Máy chủ: <code>BERA</code> (<code>E:\\Local-AI</code>)</div>
+{banner}
+<h2>1. Phần mềm cốt lõi</h2>
+<table><thead><tr><th>Thành phần</th><th>Đang cài</th><th>Mới nhất</th><th>Trạng thái</th><th>Chi tiết</th></tr></thead>
+<tbody>{''.join(comp_rows)}</tbody></table>
+{''.join(notes_cards)}
+<h2>2. Model Qwen Chat (LLM)</h2>
+{qr_html}
+<ul>{llm_items}</ul>
+<h2>3. Model Qwen-Image (Tạo &amp; Sửa ảnh)</h2>
+<ul>{img_items or '<li class="muted">Chưa có bản phát hành mới hơn Qwen-Image 2.1 Turbo.</li>'}</ul>
+</body></html>"""
+    REPORT_HTML.write_text(html_doc, encoding="utf-8")
+    return REPORT_HTML
 
 
 def send_toast(title: str, message: str) -> None:
