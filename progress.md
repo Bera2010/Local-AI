@@ -82,7 +82,7 @@ Authoritative doc: [`docs/final_stack_decisions.md`](docs/final_stack_decisions.
   - Image prompt/width/height/steps/upload min/max → all `422` out-of-range, `200` at bounds.
   - Strata `16,384` ctx: `23` tok (`1.05s`), `12,030` tok (`4.06s`, `56°C`, `10.0/12.2 GiB` VRAM, `8.92 GiB` RAM free), `22,023` tok → clean `400` with no crash.
 - [x] **Default-On Web & Memory + Smart Browser-Use Suggestion + Per-User Isolation (`pytest` 12/12 passed):**
-  - Removed `🌐 Web` and `Memory` toggles from Chat input bar — both run automatically by default (smart greeting filter skips unnecessary DuckDuckGo calls for trivial `"hi"`/`"ok"`).
+  - Removed `🌐 Web` and `Memory` toggles from Chat input bar — both run automatically by default, with a **Smart Web Query Planner** (`plan_web_queries` using local Qwen4 with `reasoning_effort="low"`, `max_tokens=300`) that reads attached files/context to decide whether web search is needed (`NONE` for offline coding/chat) and generates targeted search queries instead of searching raw Vietnamese sentences (live-verified on `plan.md`).
   - Kept **`🧭 Browser-Use`** as user toggle, plus automatic JS-block / empty-result detector emitting SSE `suggest_browser_use` with a **1-click `🧭 Bật Browser-Use & thử lại`** banner in `ChatView` (live-verified).
   - **Strict per-user isolation (`owner_key`):** added `owner_key` across `sessions`, `chat_conversations`, `chat_messages`, and `memory_observations` (migrated cleanly in `studio.db`):
     - `admin` → `owner_key='admin'` (syncs across PC & phone logins, isolated from all non-admins).

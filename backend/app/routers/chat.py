@@ -20,7 +20,7 @@ from app.memory_store import (
 from app.safety import check_prompt_safety
 from app.security.deps import AuthContext, require_session
 from app.telemetry import get_ram_stats
-from app.web_tools import browse_for_query, run_browser_use_agent, should_auto_web
+from app.web_tools import browse_for_query, plan_web_queries, run_browser_use_agent, should_auto_web
 from app.worker.backends.chat_backend import (
     MIN_START_RAM_GIB,
     STOP_COMMIT_GIB,
@@ -475,12 +475,27 @@ def _prepare_chat_turn(payload: ChatSendRequest, ctx: AuthContext):
             else:
                 web_block, web_sources, suggest_browser_use = browse_for_query(payload.message)
         elif wants_web and not payload.regenerate:
-            web_block, web_sources, suggest_browser_use = browse_for_query(payload.message)
-            if not web_block and suggest_browser_use:
-                web_block = (
-                    "[Note: Automatic quick web lookup could not retrieve full web results for this query. "
-                    "Answer honestly with what you know, and briefly remind the user they can enable 'Browser-Use' mode to let Chrome fetch the page directly.]"
+            if settings.enable_chat_phase15:
+                planned = plan_web_queries(
+                    user_message=payload.message,
+                    chat_backend_url=settings.chat_backend_url,
+                    attachment_name=payload.attachment_name,
+                    attachment_text=payload.attachment_text,
+                    recent_messages=messages[:-1],
                 )
+            else:
+                planned = [payload.message]
+
+            if planned:
+                web_block, web_sources, suggest_browser_use = browse_for_query(
+                    payload.message,
+                    planned_queries=planned,
+                )
+                if not web_block and suggest_browser_use:
+                    web_block = (
+                        "[Note: Automatic quick web lookup could not retrieve full web results for this query. "
+                        "Answer honestly with what you know, and briefly remind the user they can enable 'Browser-Use' mode to let Chrome fetch the page directly.]"
+                    )
 
         sys_parts: list[str] = []
         base_sys = (payload.system_prompt if payload.system_prompt is not None else conv["system_prompt"]).strip()

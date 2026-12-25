@@ -183,10 +183,86 @@ def _looks_incomplete(excerpt: str) -> bool:
     return any(m in low for m in _JS_BLOCK_MARKERS)
 
 
+def parse_planned_queries(raw_output: str) -> list[str]:
+    text = (raw_output or "").strip()
+    if not text:
+        return []
+    first = text.splitlines()[0].strip().strip("`\"'").upper()
+    if first == "NONE" or first.startswith("NONE "):
+        return []
+    queries: list[str] = []
+    for line in text.splitlines():
+        q = re.sub(r"^\s*(?:[-*]|\d+[.)])\s*", "", line).strip().strip("\"'`")
+        if not q or q.upper() == "NONE":
+            continue
+        if len(q) >= 3:
+            queries.append(q[:140])
+        if len(queries) >= 2:
+            break
+    return queries
+
+
+def plan_web_queries(
+    user_message: str,
+    chat_backend_url: str,
+    attachment_name: str | None = None,
+    attachment_text: str | None = None,
+    recent_messages: list[dict[str, str]] | None = None,
+) -> list[str]:
+    """Use local Qwen4 (fast low-effort call) to decide whether web search is needed and generate targeted queries."""
+    clean_msg = (user_message or "").strip()
+    if clean_msg.lower().startswith("/web "):
+        return [clean_msg[5:].strip()]
+    if URL_RE.search(clean_msg):
+        return [clean_msg]
+
+    context_parts = [f"User message: {clean_msg}"]
+    if attachment_text:
+        fname = attachment_name or "attached file"
+        context_parts.append(f"Attached file ({fname}, excerpt):\n{attachment_text[:1200]}")
+    if recent_messages:
+        tail = [
+            f"{m['role']}: {m['content'][:220]}"
+            for m in recent_messages[-3:]
+            if m.get("role") in ("user", "assistant")
+        ]
+        if tail:
+            context_parts.append("Recent conversation:\n" + "\n".join(tail))
+
+    planner_prompt = (
+        "You are a search query planner. Decide if live web search is useful to answer the user accurately "
+        "(always search if the user asks to look up online, review/verify current tech/prices/news/benchmarks, "
+        "or fact-check an attached plan). If NO web search is needed (greetings, pure coding, translation, math, "
+        "creative writing), output ONLY: NONE\n"
+        "Otherwise output 1 or 2 short, specific search queries (one per line, no numbering, no quotes, no explanation) "
+        "using the concrete technologies, names, or topics from the user message and attached file.\n\n"
+        + "\n\n".join(context_parts)
+    )
+    try:
+        with httpx.Client(base_url=chat_backend_url.rstrip("/"), timeout=60.0) as client:
+            resp = client.post(
+                "/v1/chat/completions",
+                json={
+                    "model": "qwen4-35b-a3b-ud-iq4_xs",
+                    "messages": [{"role": "user", "content": planner_prompt}],
+                    "temperature": 0.0,
+                    "reasoning_effort": "low",
+                    "max_tokens": 300,
+                    "stream": False,
+                },
+            )
+            resp.raise_for_status()
+            raw = resp.json()["choices"][0]["message"]["content"]
+        return parse_planned_queries(raw)
+    except Exception:
+        return [clean_msg]
+
+
 def browse_for_query(
     user_message: str,
     max_results: int = 5,
     fetch_top: int = 2,
+    planned_queries: list[str] | None = None,
 ) -> tuple[str, list[dict[str, str]], bool]:
     """Search the web or fetch pasted URLs.
 
@@ -207,10 +283,22 @@ def browse_for_query(
                 suggest_browser = True
 
     if not sources and not urls:
-        search_q = user_message.strip()
-        if search_q.lower().startswith("/web "):
-            search_q = search_q[5:].strip()
-        sources = search_duckduckgo(search_q, max_results=max_results)
+        queries = planned_queries if planned_queries is not None else [user_message.strip()]
+        seen_urls: set[str] = set()
+        for q in queries[:2]:
+            clean_q = q[5:].strip() if q.lower().startswith("/web ") else q.strip()
+            if not clean_q:
+                continue
+            per_q = max_results if len(queries) == 1 else max(3, (max_results + 1) // 2)
+            for item in search_duckduckgo(clean_q, max_results=per_q):
+                if item.url not in seen_urls:
+                    seen_urls.add(item.url)
+                    sources.append(item)
+                if len(sources) >= max_results:
+                    break
+            if len(sources) >= max_results:
+                break
+
         if not sources:
             suggest_browser = True
         else:

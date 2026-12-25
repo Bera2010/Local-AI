@@ -457,7 +457,7 @@ def test_memory_fts5_private_redaction_and_ssrf_guard(studio):
 
 
 def test_auto_web_and_browser_use_suggestion():
-    from app.web_tools import _looks_incomplete, should_auto_web
+    from app.web_tools import _looks_incomplete, parse_planned_queries, should_auto_web
 
     assert should_auto_web("hi") is False
     assert should_auto_web("/remember my cat is Miu") is False
@@ -465,6 +465,11 @@ def test_auto_web_and_browser_use_suggestion():
     assert _looks_incomplete("Please enable JavaScript to continue.") is True
     assert _looks_incomplete("short") is True
     assert _looks_incomplete("A" * 260) is False
+    assert parse_planned_queries("NONE") == []
+    assert parse_planned_queries("1. RTX 5070 ComfyUI benchmark\n2. Qwen-Image 2.1 VRAM") == [
+        "RTX 5070 ComfyUI benchmark",
+        "Qwen-Image 2.1 VRAM",
+    ]
 
 
 def test_user_isolation_memory_and_chat_history(studio):
