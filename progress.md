@@ -2,7 +2,7 @@
 
 > **For incoming AI sessions / other accounts:** Read this file first before making changes. Keep this file up to date after every milestone per [`GEMINI.md`](GEMINI.md).
 
-**Last updated:** 2026-12-25 17:11 (+07:00)
+**Last updated:** 2026-12-25 17:56 (+07:00)
 **Repo:** `E:\Local-AI` (local Git, branch `main`)
 **Workspace rules:** Single-agent sequential work. **Strictly drive `E:` only** — no Docker Desktop/WSL2, no `C:` caches/temp/models.
 
@@ -39,13 +39,22 @@ E:\Local-AI\
 │   ├── certs\                   # studio.crt, studio.key (valid until 2029-03-25)
 │   ├── open-webui\              # Open WebUI SQLite DB, ChromaDB, uploads, hf_cache
 │   ├── caddy\                   # Caddy state on E:
+│   ├── logs\                    # Rotated headless service logs (comfyui, strata, open_webui, caddy)
+│   ├── reports\                 # Weekly update checker reports (update_report_latest.md)
+│   ├── run\                     # Runtime PIDs & tray manager_settings.json (auto_stop_2h default OFF)
 │   └── temp\                    # All TEMP/TMP pinned to E:
 ├── workflows\
 │   ├── qwen_image_2_1_openwebui.json      # Verified ComfyUI 0.50.0 Qwen-Image 2.1 Turbo Create workflow
 │   └── qwen_image_2_1_edit_openwebui.json # Verified ComfyUI 0.50.0 Qwen-Image 2.1 Turbo Image Edit workflow
 └── scripts\
-    ├── start_all.ps1            # 1-click launch of ComfyUI + Strata + Open WebUI + Caddy (waits for 8188/8190)
-    ├── stop_all.ps1             # Gracefully unloads Strata + ComfyUI (2s settle) and stops all 4 services
+    ├── start_all.ps1            # Headless on-demand launcher (-ChatOnly, -OpenBrowser, -Notify, -ShowConsole)
+    ├── stop_all.ps1             # Gracefully unloads Strata + ComfyUI (2s settle), stops process trees & warns on elevated PIDs
+    ├── tray_manager.py          # Windows System Tray app (Start Full/Chat-Only, Stop All, 2h Auto-Stop toggle default OFF, Check Update)
+    ├── start_tray.ps1           # Launches tray_manager.py hidden via pythonw.exe
+    ├── check_updates.py         # Read-only update checker (Open WebUI, Strata, ComfyUI, Qwen LLM & Qwen-Image)
+    ├── check_updates.ps1        # PowerShell wrapper for Weekly Update Checker
+    ├── install_management.ps1   # Creates Start Menu + E:\Local-AI\Shortcuts\ + Weekly Task Scheduler job
+    ├── notify_toast.ps1         # Zero-dependency Windows notification helper
     ├── start_comfyui_safe.ps1   # Loopback 127.0.0.1:8188 (HF/Torch/XDG caches + TEMP on E:)
     ├── start_strata.ps1         # Loopback 127.0.0.1:8190 (Vision CPU, LOCALAPPDATA on E:, ComfyUI before_load)
     ├── start_open_webui.ps1     # Loopback 127.0.0.1:3000 (pre-wired to Strata + ComfyUI + DDG + Memory ON)
@@ -101,11 +110,18 @@ E:\Local-AI\
    - Map nodes: `prompt` → node `5` (`prompt`), `seed` → node `6` (`seed`), `steps` → node `6` (`steps`), `model` → node `1` (`unet_name`).
 4. Optional 12 GB VRAM helper: Strata already runs ComfyUI `POST /free` automatically via `before_load` before loading Qwen4 and auto-unloads after `60s` idle (`idle_unload_s: 60`). Optionally import [`scripts/open_webui_gpu_switcher.py`](scripts/open_webui_gpu_switcher.py) (Filter) or [`scripts/open_webui_free_gpu_action.py`](scripts/open_webui_free_gpu_action.py) (1-click unload button) under **Workspace → Functions**.
 
-## 5. Quick Start / Stop Commands
+## 5. On-Demand Management & Weekly Updates (0 RAM / 0 VRAM when OFF)
+- **System Tray Icon:** Open **Start Menu → Local AI → Local AI Tray Manager** (or `E:\Local-AI\Shortcuts\Local AI Tray Manager.lnk`) — right-click for **Bật Full**, **Bật Chỉ Chat (Nhẹ RAM)**, **Tắt sạch**, **Giải phóng VRAM ngay**, **Tự động tắt sau 2 giờ rảnh** (checkbox toggle, **default OFF**, saved in `data\run\manager_settings.json`), and **Kiểm tra cập nhật ngay**.
+- **Weekly Update Checker:** Windows Task Scheduler **`LocalAI-WeeklyUpdateCheck`** runs every **Sunday 10:00 AM** (`StartWhenAvailable=True`, 0 background RAM), checks Open WebUI (PyPI), Strata (GitHub), ComfyUI (GitHub), and Qwen LLM / Qwen-Image (Hugging Face), writes `E:\Local-AI\data\reports\update_report_latest.md`, and notifies only when updates exist (never auto-overwrites).
 ```powershell
-# Launch everything (idempotent — skips ports already running)
-powershell -ExecutionPolicy Bypass -File E:\Local-AI\scripts\start_all.ps1
+# Launch Full (hidden, waits for /health, opens browser) or Chat-Only
+powershell -ExecutionPolicy Bypass -File E:\Local-AI\scripts\start_all.ps1 -OpenBrowser -Notify
+powershell -ExecutionPolicy Bypass -File E:\Local-AI\scripts\start_all.ps1 -ChatOnly -OpenBrowser -Notify
 
-# Gracefully unload VRAM/RAM and stop all 4 services
-powershell -ExecutionPolicy Bypass -File E:\Local-AI\scripts\stop_all.ps1
+# Gracefully unload VRAM/RAM and stop all services (0 RAM / 0 VRAM)
+powershell -ExecutionPolicy Bypass -File E:\Local-AI\scripts\stop_all.ps1 -Notify
+
+# Launch System Tray Manager / Run update check manually
+powershell -ExecutionPolicy Bypass -File E:\Local-AI\scripts\start_tray.ps1
+powershell -ExecutionPolicy Bypass -File E:\Local-AI\scripts\check_updates.ps1 -NotifyAlways -OpenReport
 ```
