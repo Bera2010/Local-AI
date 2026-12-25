@@ -42,19 +42,21 @@ class Filter:
                     meta_params = dict(__metadata__.get("params") or {})
                     meta_params["tool_approval_mode"] = "ask"
                     __metadata__["params"] = meta_params
-            # Strictly disable web_search and image_generation on Admin Control preset
+            # Strictly disable web_search, image_generation, and code_interpreter on Admin Control preset
             features = dict(body.get("features") or {})
             features["web_search"] = False
             features["image_generation"] = False
+            features["code_interpreter"] = False
             body["features"] = features
         else:
             if "office_files" not in tids:
                 tids.append("office_files")
-            # Always expose native search_web, fetch_url, and generate_image (create + edit) on regular chat
-            # With native function calling, Qwen4 only invokes them when web info or image creation/editing is requested.
+            # Always expose native search_web, fetch_url, generate_image (create + edit), and code_interpreter
+            # With native function calling, Qwen4 only invokes each tool when the user's request actually needs it.
             features = dict(body.get("features") or {})
             features["web_search"] = True
             features["image_generation"] = True
+            features["code_interpreter"] = True
             body["features"] = features
 
             # Surface attached image file URLs so Qwen4 can pass exact image_urls=[...] to generate_image for editing
