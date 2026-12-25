@@ -5,7 +5,7 @@
 param(
     [int]$HeadroomGiB = 7,
     [int]$IdleUnloadSec = 60,
-    [int]$MaxContext = 65536,
+    [int]$MaxContext = 131072,
     [string]$KvMode = "k8v4",
     [switch]$DryRun
 )

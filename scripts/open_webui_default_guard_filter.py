@@ -1,8 +1,8 @@
 """
-title: Default Office Tool & 64K Context Guard
+title: Default Office Tool & 128K Context Guard
 author: Local AI Workspace
-version: 1.4.0
-description: Auto-enables Office Files, Web Search, Image Create/Edit, and Code Interpreter for regular chat, strictly scopes PC System Control + Tool Approval ('ask') to Admin Control preset only, and guards the 64K context ceiling.
+version: 1.5.0
+description: Auto-enables Office Files, Web Search, Image Create/Edit, and Code Interpreter for regular chat, strictly scopes PC System Control + Tool Approval ('ask') to Admin Control preset only, and guards the 128K context ceiling.
 """
 
 
@@ -24,7 +24,7 @@ def _msg_char_len(msg: dict) -> int:
 
 
 class Filter:
-    MAX_SAFE_CHARS = 185000  # ~56K Qwen4 tokens, emergency safety net behind 42K native LLM compaction
+    MAX_SAFE_CHARS = 370000  # ~112K Qwen4 tokens, emergency safety net behind 90K native LLM compaction
 
     def inlet(self, body: dict, __user__: dict = None, __metadata__: dict = None) -> dict:
         model_id = str(body.get("model") or "")
@@ -132,7 +132,7 @@ class Filter:
             pin = {
                 "role": "system",
                 "content": (
-                    f"[CONTEXT GUARD: {len(dropped)} older messages trimmed to fit 64K window. "
+                    f"[CONTEXT GUARD: {len(dropped)} older messages trimmed to fit 128K window. "
                     f"Key earlier user notes: {notes}]"
                 ),
             }
