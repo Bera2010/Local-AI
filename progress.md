@@ -2,7 +2,7 @@
 
 > **For incoming AI sessions / other accounts:** Read this file first before making changes. Keep this file up to date after every milestone per [`GEMINI.md`](GEMINI.md).
 
-**Last updated:** 2026-12-25 19:54 (+07:00)
+**Last updated:** 2026-12-25 22:40 (+07:00)
 **Repo:** `E:\Local-AI` → `https://github.com/Bera2010/Local-AI` (branch `main`, synced)
 **Workspace rules:** Single-agent sequential work. **Strictly drive `E:` only** — no Docker Desktop/WSL2, no `C:` caches/temp/models.
 
@@ -67,23 +67,24 @@ E:\Local-AI\
     ├── ow_hooks\sitecustomize.py          # Auto-unloads Strata before ComfyUI + in-process Vietnamese Edge-TTS/gTTS (`edge://local`)
     ├── open_webui_office_tool.py          # Active Workspace Tool (`office_files`): Create & Edit Word/Excel + Create PowerPoint (.pptx)
     ├── open_webui_pc_control_tool.py      # Admin-Only Tool (`pc_system_control`): PC telemetry, VRAM unload, stop AI, shutdown/restart/sleep + cancel
-    ├── open_webui_default_guard_filter.py # Active Global Filter: always-on native Web Search + Image Create/Edit + Code Interpreter + `office_files` on regular chat, locks Admin Control, 32K guard
+    ├── open_webui_default_guard_filter.py # Active Global Filter: always-on native Web Search + Image Create/Edit + Code Interpreter + `office_files` on regular chat, locks Admin Control, 64K guard
     ├── comfyui_unload_strata_hook.py      # Tracked copy of ComfyUI custom_node auto-unloading Strata before /prompt
 ```
 
 ## 3. Active Stack & Verified Ports
 | Service | Bind Address | Purpose / Settings |
 | :--- | :--- | :--- |
-| **Open WebUI `0.14.3`** | `127.0.0.1:3000` | Main UI (`vi-VN` default locale + 4 Vietnamese prompt cards, `enable_signup=false` admin-managed accounts, **Word/Excel/PowerPoint Tool (`office_files`) ON by default**, **Vietnamese Voice STT (`faster-whisper small` int8 CPU, 0 VRAM) & TTS (Edge-TTS `vi-VN-HoaiMyNeural`/`NamMinhNeural` + gTTS fallback, 0 VRAM)**, **Hybrid Search RAG (BM25+Semantic)**, **Web Search 5 results + `yt-dlp` YouTube**, **Native Auto-Compact** (`16K`/`20K`) + **32K Guard**, Memory ON by default, ComfyUI Qwen-Image 2.1 **Create & Edit** `steps=8`). |
+| **Open WebUI `0.14.3`** | `127.0.0.1:3000` | Main UI (`vi-VN` default locale + 4 Vietnamese prompt cards, `enable_signup=false` admin-managed accounts, **Word/Excel/PowerPoint Tool (`office_files`) ON by default**, **Vietnamese Voice STT (`faster-whisper small` int8 CPU, 0 VRAM) & TTS (Edge-TTS `vi-VN-HoaiMyNeural`/`NamMinhNeural` + gTTS fallback, 0 VRAM)**, **Hybrid Search RAG (BM25+Semantic)**, **Web Search 5 results + `yt-dlp` YouTube**, **Native Auto-Compact** (`42K`/`50K`) + **64K Guard**, Memory ON by default, ComfyUI Qwen-Image 2.1 **Create & Edit** `steps=8`). |
 | **Caddy HTTPS Proxy** | `:443`, `:8443` | `https://bera.local` (and `192.168.1.192` / `localhost` / `:8443`) → `127.0.0.1:3000` (`flush_interval -1`, state + `TEMP` on `E:`, serves public `/rootCA.crt` for iPhone/Android trust setup). |
-| **Strata `v0.2.42`** | `127.0.0.1:8190` | `qwen4-35b-a3b-ud-iq4_xs` (`32,768` ctx, `INT8 KV`, `--kv-grow`, `--vram-reserve-mib 512`, **Vision ON (CPU `strata-vision.exe` + `mmproj-BF16.gguf`)**, `--resident-experts`, `--ram-keep-gib 7`, `--conversation-cache-mib 0`, `--adapt-async 1`, `--spec 3`, `lazy_load: true`, `idle_unload_s: 60`, `LOCALAPPDATA` pinned on `E:`, native `before_load` hook calling ComfyUI `POST /free`). |
+| **Strata `v0.2.42`** | `127.0.0.1:8190` | `qwen4-35b-a3b-ud-iq4_xs` (`65,536` ctx / 64K, `--kv k8v4`, `--kv-grow`, `--vram-reserve-mib 512`, **Vision ON (CPU `strata-vision.exe` + `mmproj-BF16.gguf`)**, `--resident-experts`, `--ram-keep-gib 7`, `--conversation-cache-mib 0`, `--adapt-async 1`, `--spec 3`, `lazy_load: true`, `idle_unload_s: 60`, `LOCALAPPDATA` pinned on `E:`, native `before_load` hook calling ComfyUI `POST /free`). |
 | **ComfyUI `0.50.0`** | `127.0.0.1:8188` | Qwen-Image 2.1 Turbo (int8) via `extra_model_paths.yaml` + custom node `comfyui_unload_strata` (auto-calls Strata `POST /v1/unload` before every `/prompt`), all caches on `E:`. |
 
-### Verified 32K Context Boundary & Multimodal Benchmark (Open WebUI + ComfyUI + Caddy + Vision ON)
-- **Latest Tuned Benchmark (Vision CPU ON, `3,297` GPU cached experts / `5.23 GiB` VRAM):**
-  - **Min context warm (`34` prompt tok, `160` out):** **`100.7 tok/s` decode** (`2.12s` wall; peak `117.7 tok/s`), `3.88 GiB` RAM free (`87%`), GPU `10.82/12.2 GiB`, `58°C`.
-  - **Near-max context (`28,036` prompt tok, `140` out):** **`5,283.3 tok/s` prefill**, **`86.5 tok/s` decode** (`6.95s` total), `1.46 GiB` RAM free (`95%`), GPU `10.89/12.2 GiB`, `59°C`. *(Note: if running heavy browser/apps alongside 28K+ prompts, raise `-HeadroomGiB 8` in `start_strata.ps1`.)*
-  - **Overflow (`36,023` prompt tok > `32,768`):** clean `400 invalid_request_error`, post-overflow `/v1/models` `200 OK`.
+### Verified 64K Context Boundary & Multimodal Benchmark (Strata `--max-context 65536 --kv k8v4 --kv-grow`, Vision CPU ON)
+- **Latest 64K Benchmark (`3,638` GPU cached experts / `5.77 GiB` VRAM, `10.92 GiB` page-locked RAM complement when host idle):**
+  - **Min context warm (`43` prompt tok, `160` out):** **`121.4 tok/s` decode** (`1.54s` wall), `7.56 GiB` RAM free (`76%`), GPU `11.21/11.94 GiB`, `63°C`.
+  - **Mid context (`36,797` prompt tok, `160` out):** **`4,093.9 tok/s` prefill**, **`111.8 tok/s` decode** (`10.41s` total), `6.46 GiB` RAM free (`79%`), GPU `11.01/11.94 GiB`, `63°C`.
+  - **Near-max 64K + 2-Needle Recall (`59,174` prompt tok, `109` out):** **`4,480.7 tok/s` prefill** (`13.21s` TTFT), **`162.4 tok/s` decode** (`13.87s` total), **100% exact recall** of both top & middle hidden facts (`ORBIT-64K-BERA`, `791.5 MHz`), `6.16 GiB` RAM free (`80%`), GPU `11.27/11.94 GiB`, `62°C`.
+  - **Overflow (`69,172` & `87,197` prompt tok > `65,536`):** clean `400 invalid_request_error` (`0.06s`), post-overflow `/v1/models` `200 OK`, clean `/v1/unload` back to `22.19 GiB` RAM free / `1.18 GiB` VRAM. *(Note: when running heavy browser/apps alongside long prompts, Strata automatically spills cold experts to `E:` NVMe while keeping `7 GiB` RAM headroom.)*
 - **Multimodal & Office E2E Verified (`5/5` PASS via live Open WebUI APIs):**
   1. **Excel (`.xlsx` multi-sheet):** uploaded via `/api/v1/files/` → extracted & summed accurately (`$61,400`, `BERA-2026`).
   2. **Word (`.docx` headings + table):** uploaded via `/api/v1/files/` → extracted table values accurately (`LOTUS-99`, `192.168.1.192:8443`).

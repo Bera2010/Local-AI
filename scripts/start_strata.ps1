@@ -5,6 +5,8 @@
 param(
     [int]$HeadroomGiB = 7,
     [int]$IdleUnloadSec = 60,
+    [int]$MaxContext = 65536,
+    [string]$KvMode = "k8v4",
     [switch]$DryRun
 )
 $ErrorActionPreference = "Stop"
@@ -25,13 +27,13 @@ if (-not (Test-Path $Profile)) {
     throw "Strata profile not found at $Profile"
 }
 
-Write-Host "Configuring Strata: headroom=${HeadroomGiB}GiB, idle_unload=${IdleUnloadSec}s, Vision(CPU), ComfyUI auto-free before_load..." -ForegroundColor Cyan
+Write-Host "Configuring Strata: ctx=${MaxContext}, kv=${KvMode}, headroom=${HeadroomGiB}GiB, idle_unload=${IdleUnloadSec}s, Vision(CPU), ComfyUI auto-free before_load..." -ForegroundColor Cyan
 
 @'
 import json, sys
 from pathlib import Path
 
-profile_path, keep, idle_s = sys.argv[1], sys.argv[2], int(sys.argv[3])
+profile_path, keep, idle_s, max_ctx, kv_mode = sys.argv[1], sys.argv[2], int(sys.argv[3]), str(int(sys.argv[4])), sys.argv[5]
 p = Path(profile_path)
 cfg = json.loads(p.read_text(encoding="utf-8"))
 cfg["idle_unload_s"] = idle_s
@@ -73,20 +75,21 @@ for key in ("args", "args_written"):
     cleaned = []
     i = 0
     while i < len(arr):
-        if arr[i] in ("--resident-experts", "--mmap-experts", "--vision"):
+        if arr[i] in ("--resident-experts", "--mmap-experts", "--vision", "--kv-grow"):
             i += 1
-        elif arr[i] in ("--ram-keep-gib", "--adapt-async", "--conversation-cache-mib"):
+        elif arr[i] in ("--ram-keep-gib", "--adapt-async", "--conversation-cache-mib", "--max-context", "--kv"):
             i += 2
         else:
             cleaned.append(arr[i])
             i += 1
+    cleaned += ["--kv", kv_mode, "--kv-grow", "--max-context", max_ctx]
     if has_vision:
         cleaned.append("--vision")
     cleaned += ["--resident-experts", "--ram-keep-gib", keep, "--conversation-cache-mib", "0", "--adapt-async", "1"]
     cfg[key] = cleaned
 
 p.write_text(json.dumps(cfg, indent=1), encoding="utf-8")
-'@ | & $Py - $Profile "$HeadroomGiB" "$IdleUnloadSec"
+'@ | & $Py - $Profile "$HeadroomGiB" "$IdleUnloadSec" "$MaxContext" "$KvMode"
 
 if ($DryRun) {
     Write-Host "DryRun complete. Profile updated without launching Strata." -ForegroundColor Yellow
