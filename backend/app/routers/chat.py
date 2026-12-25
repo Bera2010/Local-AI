@@ -25,6 +25,7 @@ from app.worker.backends.chat_backend import (
     MIN_START_RAM_GIB,
     STOP_COMMIT_GIB,
     STOP_RAM_GIB,
+    StrataChatBackend,
     build_chat_backend,
     check_chat_memory_gate,
 )
@@ -124,7 +125,11 @@ def chat_status(ctx: AuthContext = Depends(require_session)):
         conn.close()
 
     ram = get_ram_stats()
-    ok, reason = check_chat_memory_gate(starting=(state["gpu_mode"] != "CHAT") if state else True)
+    already_loaded = (
+        StrataChatBackend(settings).is_loaded() if settings.enable_chat_phase15 else False
+    )
+    starting_chat = (not already_loaded) and ((state["gpu_mode"] != "CHAT") if state else True)
+    ok, reason = check_chat_memory_gate(starting=starting_chat)
     return {
         "enabled": settings.enable_chat_phase15,
         "backend": "strata" if settings.enable_chat_phase15 else "mock",
@@ -353,11 +358,6 @@ def _prepare_chat_turn(payload: ChatSendRequest, ctx: AuthContext):
             return None, api_error(409, "GPU_BUSY", "An image job is currently running. Wait for it to finish before chatting.")
 
         current_mode = state["gpu_mode"] if state else "IMAGE"
-        if settings.enable_chat_phase15:
-            ok, mem_reason = check_chat_memory_gate(starting=(current_mode != "CHAT"))
-            if not ok:
-                return None, api_error(503, "CHAT_LOW_MEMORY", mem_reason or "Insufficient RAM for chat.")
-
         if current_mode != "CHAT":
             if settings.inference_backend == "comfyui":
                 ComfyUIBackend(settings).free_vram()
@@ -365,6 +365,12 @@ def _prepare_chat_turn(payload: ChatSendRequest, ctx: AuthContext):
                 "UPDATE system_state SET gpu_mode = 'CHAT', updated_at = ? WHERE id = 1",
                 (utcnow_iso(),),
             )
+
+        if settings.enable_chat_phase15:
+            already_loaded = StrataChatBackend(settings).is_loaded()
+            ok, mem_reason = check_chat_memory_gate(starting=(not already_loaded))
+            if not ok:
+                return None, api_error(503, "CHAT_LOW_MEMORY", mem_reason or "Insufficient RAM for chat.")
 
         conv = _ensure_conversation(
             conn,

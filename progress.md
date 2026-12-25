@@ -72,8 +72,9 @@ Authoritative doc: [`docs/final_stack_decisions.md`](docs/final_stack_decisions.
 - [x] **Strata `Qwen4-35B-A3B UD-IQ4_XS` tuned & verified** on `127.0.0.1:8190` (`strata-q4-lite 0.1.94` CUDA 13, `32,768` ctx, `INT8 KV`, `--kv-grow`, `--vram-reserve-mib 512`, `--resident-experts`, `--ram-keep-gib 8`, `--adapt-async 1`, `--spec 3`, `--pool-affinity measure`, `lazy_load: true`, `idle_unload_s: 600`):
   - **Before tuning:** `32.2 tok/s` decode (`8.98s` for 256 tokens).
   - **Aggressive (`--ram-keep-gib 4`):** `95.9 tok/s` warm, but dropped free RAM to `0.5–0.8 GiB` with desktop apps + ComfyUI open.
-  - **Balanced (`--ram-keep-gib 8`, active):** **`62.1 tok/s`** warm (`2.71s` for 160 tokens) while keeping **`~2.88 GiB` RAM free** (well above `1.5 GiB` watchdog).
-  - `scripts/start_strata.ps1` now auto-detects free RAM at startup (`>= 20 GiB` → `--ram-keep-gib 4`, `< 20 GiB` → `--ram-keep-gib 8`; supports `-RamKeepGiB` override and `-DryRun`).
+  - **Low-RAM Stable (`--mmap-experts`, active default):** **`48.6 tok/s`** warm (`3.38s` for 160 tokens), keeps **`5.21 GiB` RAM + `5.66 GiB` commit free** (`83%` RAM).
+  - **Symmetric unload verified (`POST /v1/unload` + ComfyUI `POST /free`):** unloading Strata drops RAM usage immediately back to **`20.36 GiB` free** (`36%` RAM). Worker now unloads Strata before ComfyUI image jobs, and Chat unloads ComfyUI before checking RAM headroom.
+  - `scripts/start_strata.ps1` auto-selects `-Mode fast` (`>= 22 GiB` free -> `--resident-experts --ram-keep-gib 6 --adapt-async 1`) or `-Mode lowram` (`--mmap-experts`).
   - `INFERENCE_BACKEND=comfyui` and `ENABLE_CHAT_PHASE15=true` set in local `.env`.
 - [x] **Min/max input & 16K context boundary tests PASSED live** (also fixed `safety.py` 2000-char cap that was blocking 2001–4000 char chat messages):
   - Chat `""`/`"   "`/`4001` chars → `422`; `1` char → `200`; `4000` chars → `200` (`2.37s`).

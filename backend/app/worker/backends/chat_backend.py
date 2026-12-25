@@ -44,6 +44,12 @@ class ChatBackend(Protocol):
 class MockChatBackend:
     name = "mock"
 
+    def is_loaded(self) -> bool:
+        return True
+
+    def unload(self) -> bool:
+        return True
+
     def reply(self, messages: list[dict[str, str]], reasoning: bool = False) -> str:
         last_user = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
         mode = "XHigh reasoning" if reasoning else "standard"
@@ -78,6 +84,25 @@ class StrataChatBackend:
             "reasoning_effort": "xhigh" if reasoning else "low",
             "stream": stream,
         }
+
+    def is_loaded(self) -> bool:
+        try:
+            with httpx.Client(base_url=self.base_url, timeout=3.0) as client:
+                r = client.get("/v1/models")
+                if r.status_code != 200:
+                    return False
+                data = r.json().get("data") or []
+                return any((m.get("status") or {}).get("value") == "loaded" for m in data)
+        except Exception:
+            return False
+
+    def unload(self) -> bool:
+        try:
+            with httpx.Client(base_url=self.base_url, timeout=15.0) as client:
+                r = client.post("/v1/unload", json={})
+                return r.status_code == 200
+        except Exception:
+            return False
 
     def reply(self, messages: list[dict[str, str]], reasoning: bool = False) -> str:
         payload = self._payload(messages, reasoning=reasoning, stream=False)

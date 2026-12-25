@@ -250,11 +250,14 @@ def create_backup(ctx: AuthContext = Depends(require_admin_stepup)):
 
 @router.post("/gpu/unload")
 def unload_gpu(ctx: AuthContext = Depends(require_admin)):
+    from app.worker.backends.chat_backend import StrataChatBackend
     from app.worker.backends.comfyui_backend import ComfyUIBackend
 
     settings = get_settings()
     if settings.inference_backend == "comfyui":
         ComfyUIBackend(settings).free_vram()
+    if settings.enable_chat_phase15:
+        StrataChatBackend(settings).unload()
     conn = connect(settings)
     try:
         log_audit(conn, ctx.role, "gpu_unload")

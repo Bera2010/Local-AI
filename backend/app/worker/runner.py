@@ -8,6 +8,7 @@ from app.config import Settings, get_settings
 from app.db import connect, init_db, utcnow_iso
 from app.media_pipeline import write_thumbnail
 from app.worker.backends.base import InferenceBackend, JobCancelledError, JobRequest
+from app.worker.backends.chat_backend import StrataChatBackend
 from app.worker.backends.comfyui_backend import ComfyUIBackend
 from app.worker.backends.mock_backend import MockInferenceBackend
 
@@ -65,14 +66,21 @@ def run_once(settings: Settings | None = None, backend: InferenceBackend | None 
         state = conn.execute("SELECT * FROM system_state WHERE id = 1").fetchone()
         if state and state["gaming_mode_enabled"] and not state["gaming_vram_freed"]:
             be.free_vram()
+            if cfg.enable_chat_phase15:
+                StrataChatBackend(cfg).unload()
             conn.execute(
                 "UPDATE system_state SET gaming_vram_freed = 1, updated_at = ? WHERE id = 1",
                 (utcnow_iso(),),
             )
 
+        prev_mode = state["gpu_mode"] if state else "IMAGE"
         job_row = _claim_next_job(conn)
         if job_row is None:
             return False
+
+        # Release Strata RAM+VRAM before ComfyUI starts image generation
+        if cfg.enable_chat_phase15 and (prev_mode == "CHAT" or StrataChatBackend(cfg).is_loaded()):
+            StrataChatBackend(cfg).unload()
 
         job_id = job_row["id"]
         output_path = cfg.outputs_dir / f"{job_id}.png"
