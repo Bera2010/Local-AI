@@ -2,7 +2,7 @@
 
 > **For incoming AI sessions / other accounts:** Read this file first before making changes. Keep this file up to date after every milestone per [`GEMINI.md`](GEMINI.md).
 
-**Last updated:** 2026-12-25 16:56 (+07:00)
+**Last updated:** 2026-12-25 17:11 (+07:00)
 **Repo:** `E:\Local-AI` (local Git, branch `main`)
 **Workspace rules:** Single-agent sequential work. **Strictly drive `E:` only** — no Docker Desktop/WSL2, no `C:` caches/temp/models.
 
@@ -53,8 +53,8 @@ E:\Local-AI\
     ├── Caddyfile                # :8443 proxy with flush_interval -1 for SSE streaming
     ├── extra_model_paths.yaml
     ├── generate_local_cert.ps1  # mkcert CAROOT pinned on E:
-    ├── ow_hooks\sitecustomize.py          # Auto-unloads Strata inside Open WebUI before ComfyUI queue_prompt
-    ├── open_webui_office_tool.py          # Active Workspace Tool (`office_files`): Create & Edit Word (.docx) / Excel (.xlsx)
+    ├── ow_hooks\sitecustomize.py          # Auto-unloads Strata before ComfyUI + in-process Vietnamese Edge-TTS/gTTS (`edge://local`)
+    ├── open_webui_office_tool.py          # Active Workspace Tool (`office_files`): Create & Edit Word/Excel + Create PowerPoint (.pptx)
     ├── open_webui_default_guard_filter.py # Active Global Filter: auto-enables `office_files` + 32K overflow safety net
     ├── comfyui_unload_strata_hook.py      # Tracked copy of ComfyUI custom_node auto-unloading Strata before /prompt
     ├── open_webui_gpu_switcher.py         # Optional Open WebUI Filter
@@ -64,7 +64,7 @@ E:\Local-AI\
 ## 3. Active Stack & Verified Ports
 | Service | Bind Address | Purpose / Settings |
 | :--- | :--- | :--- |
-| **Open WebUI `0.14.3`** | `127.0.0.1:3000` | Main UI (multi-user, chat, Markdown, RAG + **Word/Excel Create & Edit Tool (`office_files`) ON by default**, **Native Auto-Compact ON** (`threshold=16,000`, `cap=20,000`, `retention=35%`) + **32K Context Guard**, `100 MB` / `10 files` upload guardrail, Memory ON by default for all users (`background_review` every 8 turns), Web Search, ComfyUI Qwen-Image 2.1 **Create & Edit** `steps=8`). |
+| **Open WebUI `0.14.3`** | `127.0.0.1:3000` | Main UI (`vi-VN` default locale + 4 Vietnamese prompt cards, `enable_signup=false` admin-managed accounts, **Word/Excel/PowerPoint Tool (`office_files`) ON by default**, **Vietnamese Voice STT (`faster-whisper small` int8 CPU, 0 VRAM) & TTS (Edge-TTS `vi-VN-HoaiMyNeural`/`NamMinhNeural` + gTTS fallback, 0 VRAM)**, **Hybrid Search RAG (BM25+Semantic)**, **Web Search 5 results + `yt-dlp` YouTube**, **Native Auto-Compact** (`16K`/`20K`) + **32K Guard**, Memory ON by default, ComfyUI Qwen-Image 2.1 **Create & Edit** `steps=8`). |
 | **Caddy HTTPS Proxy** | `:8443` | `https://192.168.1.192:8443` + `localhost`/`127.0.0.1:8443` → `127.0.0.1:3000` (`flush_interval -1`, state + `TEMP` on `E:`). |
 | **Strata `v0.2.42`** | `127.0.0.1:8190` | `qwen4-35b-a3b-ud-iq4_xs` (`32,768` ctx, `INT8 KV`, `--kv-grow`, `--vram-reserve-mib 512`, **Vision ON (CPU `strata-vision.exe` + `mmproj-BF16.gguf`)**, `--resident-experts`, `--ram-keep-gib 7`, `--conversation-cache-mib 0`, `--adapt-async 1`, `--spec 3`, `lazy_load: true`, `idle_unload_s: 60`, `LOCALAPPDATA` pinned on `E:`, native `before_load` hook calling ComfyUI `POST /free`). |
 | **ComfyUI `0.50.0`** | `127.0.0.1:8188` | Qwen-Image 2.1 Turbo (int8) via `extra_model_paths.yaml` + custom node `comfyui_unload_strata` (auto-calls Strata `POST /v1/unload` before every `/prompt`), all caches on `E:`. |
@@ -79,8 +79,13 @@ E:\Local-AI\
   2. **Word (`.docx` headings + table):** uploaded via `/api/v1/files/` → extracted table values accurately (`LOTUS-99`, `192.168.1.192:8443`).
   3. **Image Read (Strata Vision):** accurately identified blue circle on white background.
   4. **Image Edit (`/api/v1/images/edit`):** `ow_hooks` auto-unloaded Strata → ComfyUI `qwen_image_2_1_edit_openwebui.json` transformed blue circle into yellow smiling sun with black sunglasses in **`18.3s`** → Vision independently verified the edited image.
-  5. **Word & Excel Create + Edit (`office_files` tool, auto-enabled globally):** verified creating `.xlsx` with `=SUM(...)` formula, editing attached `.xlsx` cells/rows, creating `.docx`, and editing attached `.docx` paragraphs/sections with clickable `/api/v1/files/<id>/content` download links.
-  6. **System Limits & 2-Layer Auto-Compact Verified:**
+  5. **Word, Excel & PowerPoint (`office_files` tool, auto-enabled globally):** verified creating `.xlsx` with `=SUM(...)` formula, editing attached `.xlsx` cells/rows, creating & editing `.docx`, and creating `.pptx` slide decks (`2` slides) with clickable `/api/v1/files/<id>/content` download links.
+  6. **Vietnamese Voice (STT + TTS), Hybrid RAG, Web/YouTube & vi-VN UI Verified (0 VRAM):**
+     - **Vietnamese TTS:** `edge://local` hook (`vi-VN-HoaiMyNeural`, `vi-VN-NamMinhNeural`, `en-US-AriaNeural`, `en-US-GuyNeural`) with 4s timeout + `gTTS` fallback synthesized Vietnamese MP3 in `4.52s` (cached instant after).
+     - **Vietnamese STT:** `faster-whisper small` (`int8`, `DEVICE_TYPE=cpu`, `WHISPER_MULTILINGUAL=true`, `WHISPER_VAD_FILTER=true`, stored on `E:\Local-AI\data\open-webui\cache\whisper\models`) transcribed Vietnamese MP3 in `4.16s` with `0.994` language confidence.
+     - **Hybrid RAG & Web:** `rag.enable_hybrid_search=true` (`bm25_weight=0.5`), `web.search.result_count=5`, `yt-dlp` installed on `E:`.
+     - **UI & Auth:** `DEFAULT_LOCALE=vi-VN`, 4 Vietnamese prompt suggestions active, `enable_signup=false` preserved.
+  7. **System Limits & 2-Layer Auto-Compact Verified:**
      - **Max file attach:** `100 MB` per file (`rag.file.max_size = 100`), `10` files per turn (`rag.file.max_count = 10`); `~55,000`-token (`316 KB`) attached document indexed & queried via ChromaDB RAG cleanly (>32K context window).
      - **Max image input:** `8K Ultra-HD` (`7680×4320`, `33.2 MP`) read accurately by Strata Vision in `6.96s` (`max_tokens: 512` vision budget); ComfyUI Image Edit auto-resizes up to `4096×4096` around `1024×1024` aspect-preserving latents; Strata HTTP body limit `256 MiB`.
      - **Max single-turn raw text:** verified `30,833 / 32,768` tokens (`5.85s`, `5,515.8 tok/s` prefill); single raw paste `>32,768` tokens returns clean `400` (attach large texts as files instead).

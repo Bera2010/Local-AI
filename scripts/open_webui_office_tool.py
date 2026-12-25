@@ -1,8 +1,8 @@
 """
-title: Office Files — Create & Edit Word (.docx) and Excel (.xlsx)
+title: Office Files — Create & Edit Word (.docx), Excel (.xlsx), and PowerPoint (.pptx)
 author: Local AI Workspace
-version: 1.0.0
-description: Creates and edits real Excel (.xlsx) and Word (.docx) files on drive E: and returns clickable download links in chat.
+version: 1.1.0
+description: Creates and edits real Excel (.xlsx), Word (.docx), and PowerPoint (.pptx) files on drive E: and returns clickable download links in chat.
 """
 
 import io
@@ -14,10 +14,13 @@ import docx
 import openpyxl
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
+from pptx import Presentation
+from pptx.util import Inches, Pt
 from starlette.datastructures import Headers, UploadFile
 
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 
 
 def _safe_filename(name: str, default_base: str, ext: str) -> str:
@@ -373,4 +376,80 @@ class Tools:
         doc.save(buf)
         res = await _save_to_open_webui(buf.getvalue(), safe_name, DOCX_MIME, __request__, __user__)
         res["changes_applied"] = changes
+        return json.dumps(res, ensure_ascii=False)
+
+    async def create_powerpoint_file(
+        self,
+        filename: str,
+        slides_json: str,
+        __request__: Any = None,
+        __user__: Optional[dict] = None,
+    ) -> str:
+        """
+        Create a new PowerPoint (.pptx) presentation and return a clickable download link.
+
+        :param filename: Desired filename, e.g. 'thuyet_trinh.pptx'.
+        :param slides_json: JSON list of slides:
+            [
+              {"title": "Main Deck Title", "subtitle": "Subtitle or Author"},
+              {"title": "Agenda", "bullets": ["Point 1", "Point 2"]},
+              {"title": "Metrics", "table": [["Metric", "Value"], ["Speed", "100 tok/s"]]}
+            ]
+        """
+        if not __request__ or not __user__:
+            return json.dumps({"error": "Missing request/user context"})
+
+        safe_name = _safe_filename(filename, "presentation", ".pptx")
+        slides = json.loads(slides_json) if isinstance(slides_json, str) else slides_json
+        if not isinstance(slides, list) or not slides:
+            raise ValueError("slides_json must be a non-empty JSON list of slide objects.")
+
+        prs = Presentation()
+        prs.slide_width = Inches(13.333)
+        prs.slide_height = Inches(7.5)
+
+        for idx, s in enumerate(slides):
+            title_txt = str(s.get("title") or f"Slide {idx + 1}")
+            subtitle_txt = s.get("subtitle")
+            bullets = s.get("bullets") or []
+            tbl_rows = s.get("table") or []
+
+            if idx == 0 and subtitle_txt and not bullets and not tbl_rows:
+                slide = prs.slides.add_slide(prs.slide_layouts[0])
+                slide.shapes.title.text = title_txt
+                if len(slide.placeholders) > 1:
+                    slide.placeholders[1].text = str(subtitle_txt)
+            elif tbl_rows and not bullets:
+                slide = prs.slides.add_slide(prs.slide_layouts[5])
+                slide.shapes.title.text = title_txt
+                rows_n = len(tbl_rows)
+                cols_n = max(len(r) for r in tbl_rows)
+                tbl_shape = slide.shapes.add_table(
+                    rows_n, cols_n, Inches(0.8), Inches(1.8), Inches(11.7), Inches(min(4.8, 0.7 * rows_n))
+                )
+                tbl = tbl_shape.table
+                for r_i, row in enumerate(tbl_rows):
+                    for c_i, val in enumerate(row):
+                        cell = tbl.cell(r_i, c_i)
+                        cell.text = str(val)
+                        for p in cell.text_frame.paragraphs:
+                            p.font.size = Pt(16)
+                            if r_i == 0:
+                                p.font.bold = True
+            else:
+                slide = prs.slides.add_slide(prs.slide_layouts[1])
+                slide.shapes.title.text = title_txt
+                tf = slide.placeholders[1].text_frame
+                tf.clear()
+                items = list(bullets) if bullets else ([str(subtitle_txt)] if subtitle_txt else [])
+                for b_i, b in enumerate(items):
+                    p = tf.paragraphs[0] if b_i == 0 else tf.add_paragraph()
+                    p.text = str(b)
+                    p.level = 0
+                    p.font.size = Pt(20)
+
+        buf = io.BytesIO()
+        prs.save(buf)
+        res = await _save_to_open_webui(buf.getvalue(), safe_name, PPTX_MIME, __request__, __user__)
+        res["slides_created"] = len(prs.slides)
         return json.dumps(res, ensure_ascii=False)

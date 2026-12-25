@@ -44,6 +44,17 @@ $env:IMAGE_EDIT_ENGINE = "comfyui"
 $env:COMFYUI_BASE_URL = "http://127.0.0.1:8188"
 $env:ENABLE_WEB_SEARCH = "true"
 $env:WEB_SEARCH_ENGINE = "duckduckgo"
+$env:WEB_SEARCH_RESULT_COUNT = "5"
+
+# Keep STT (faster-whisper small int8) and embeddings strictly on CPU (0 VRAM) + drive E:
+$env:DEVICE_TYPE = "cpu"
+$env:WHISPER_MODEL = "small"
+$env:WHISPER_COMPUTE_TYPE = "int8"
+$env:WHISPER_MULTILINGUAL = "true"
+$env:WHISPER_VAD_FILTER = "true"
+
+# Hybrid Search (BM25 + Semantic) for accurate Excel/Word/PDF retrieval
+$env:ENABLE_RAG_HYBRID_SEARCH = "true"
 
 # Persistent Memory enabled by default for all users (auto background review every 8 turns)
 $env:ENABLE_MEMORIES = "true"
@@ -52,9 +63,10 @@ $env:ENABLE_MEMORY_BACKGROUND_REVIEW = "true"
 $env:MEMORIES_REVIEW_INTERVAL_TURNS = "8"
 $env:USER_PERMISSIONS_FEATURES_MEMORIES = "true"
 
-# Auto-Compact & File upload guardrails (configured in webui.db: 24K threshold / 28K cap / 100 MB max file)
+# Auto-Compact & File upload guardrails (configured in webui.db: 16K threshold / 20K cap / 100 MB max file)
 $env:FILE_MAX_SIZE = "100"
 $env:FILE_MAX_COUNT = "10"
+$env:DEFAULT_LOCALE = "vi-VN"
 
 # Disable background LLM spam so single-GPU Strata stays responsive
 $env:ENABLE_TITLE_GENERATION = "true"
