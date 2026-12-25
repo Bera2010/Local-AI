@@ -204,7 +204,14 @@ async def _run_browser_use_async(
     max_steps: int = 8,
 ) -> tuple[str, list[dict[str, str]]]:
     import os
+    from app.config import get_settings
+
+    cfg = get_settings()
+    e_temp = cfg.data_dir / "temp" / "browser_use"
+    e_temp.mkdir(parents=True, exist_ok=True)
     os.environ.setdefault("ANONYMIZED_TELEMETRY", "false")
+    os.environ["TEMP"] = str(e_temp)
+    os.environ["TMP"] = str(e_temp)
     from browser_use import Agent, Browser, ChatOpenAI
 
     exe = _find_local_browser_exe()
@@ -213,6 +220,7 @@ async def _run_browser_use_async(
         executable_path=exe,
         headless=True,
         keep_alive=False,
+        user_data_dir=e_temp / "profile",
         block_ip_addresses=True,
         prohibited_domains=["localhost", "127.0.0.1", "192.168.1.192"],
     )
@@ -227,6 +235,7 @@ async def _run_browser_use_async(
         task=task,
         llm=llm,
         browser=browser,
+        workspace=e_temp,
         judge=False,
         use_vision=False,
     )

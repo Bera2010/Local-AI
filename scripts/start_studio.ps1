@@ -16,6 +16,10 @@ if (-not (Test-Path $Py)) {
 
 $env:INFERENCE_BACKEND = $Backend
 $env:RUNTIME_MODE = if ($Lan) { "lan" } else { "dev" }
+$TempDir = "E:\Local-AI\data\temp\studio"
+New-Item -ItemType Directory -Force -Path $TempDir | Out-Null
+$env:TEMP = $TempDir
+$env:TMP = $TempDir
 $bindHost = "127.0.0.1"
 
 Write-Host "Starting Worker (backend=$Backend)..." -ForegroundColor Cyan
