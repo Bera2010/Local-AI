@@ -1,0 +1,45 @@
+# Starts Open WebUI strictly on drive E: (127.0.0.1:3000)
+# Pre-wired to existing local Strata (127.0.0.1:8190/v1) and ComfyUI (127.0.0.1:8188).
+param(
+    [int]$Port = 3000
+)
+$ErrorActionPreference = "Stop"
+
+$OwVenv = "E:\Local-AI\runtimes\open-webui\.venv"
+$OwExe = Join-Path $OwVenv "Scripts\open-webui.exe"
+$DataDir = "E:\Local-AI\data\open-webui"
+$TempDir = "E:\Local-AI\data\temp\open_webui"
+$HfDir = Join-Path $DataDir "hf_cache"
+
+if (-not (Test-Path $OwExe)) {
+    throw "open-webui.exe not found at $OwExe"
+}
+
+New-Item -ItemType Directory -Force -Path $DataDir, $TempDir, $HfDir | Out-Null
+
+# Keep 100% of storage, caches, and temp on E:
+$env:DATA_DIR = $DataDir
+$env:HF_HOME = $HfDir
+$env:SENTENCE_TRANSFORMERS_HOME = Join-Path $DataDir "st_cache"
+$env:TIKTOKEN_CACHE_DIR = Join-Path $DataDir "tiktoken_cache"
+$env:TEMP = $TempDir
+$env:TMP = $TempDir
+$env:ANONYMIZED_TELEMETRY = "false"
+$env:SCARF_NO_ANALYTICS = "true"
+$env:DO_NOT_TRACK = "true"
+$env:CORS_ALLOW_ORIGIN = "http://127.0.0.1:$Port;https://192.168.1.192:8443;https://localhost:8443"
+
+# Pre-connect to existing Strata (Qwen4-35B-A3B UD-IQ4_XS) & ComfyUI (Qwen-Image 2.1 Turbo)
+$env:ENABLE_OLLAMA_API = "false"
+$env:ENABLE_OPENAI_API = "true"
+$env:OPENAI_API_BASE_URL = "http://127.0.0.1:8190/v1"
+$env:OPENAI_API_KEY = "local"
+
+$env:ENABLE_IMAGE_GENERATION = "true"
+$env:IMAGE_GENERATION_ENGINE = "comfyui"
+$env:COMFYUI_BASE_URL = "http://127.0.0.1:8188"
+$env:ENABLE_WEB_SEARCH = "true"
+$env:WEB_SEARCH_ENGINE = "duckduckgo"
+
+Write-Host "Starting Open WebUI on http://127.0.0.1:$Port (DATA_DIR=$DataDir) ..." -ForegroundColor Cyan
+& $OwExe serve --host 127.0.0.1 --port $Port

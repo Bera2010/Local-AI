@@ -1,5 +1,6 @@
 # Secrets & local environment
 .env
+.webui_secret_key
 *.key
 *.crt
 *.pfx

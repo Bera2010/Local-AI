@@ -1,9 +1,9 @@
 # Starts Strata (Qwen4-35B-A3B UD-IQ4_XS) on 127.0.0.1:8190 ONLY (loopback).
-# Forces all temp/cache directories onto E:\Local-AI\data\temp (never C:).
+# Uses Python 3.12 from E:\Local-AI\runtimes\open-webui\.venv and keeps ALL temp on E:.
 # Modes:
-#   ssd    (default): --ram-keep-gib 12 --conversation-cache-mib 0 --adapt-async 1 (offloads cold experts to E: NVMe)
-#   fast            : --ram-keep-gib 6  --conversation-cache-mib 0 --adapt-async 1 (>= 22 GiB free RAM)
-#   auto            : picks 'fast' if >= 22 GiB RAM free, else 'ssd'
+#   ssd  (default): --ram-keep-gib 12 --conversation-cache-mib 0 --adapt-async 1 (cold experts on E: NVMe)
+#   fast          : --ram-keep-gib 6  --conversation-cache-mib 0 --adapt-async 1 (>= 22 GiB free RAM)
+#   auto          : picks 'fast' if >= 22 GiB RAM free, else 'ssd'
 param(
     [ValidateSet("ssd", "auto", "fast")]
     [string]$Mode = "ssd",
@@ -16,7 +16,7 @@ New-Item -ItemType Directory -Force -Path $TempDir | Out-Null
 $env:TEMP = $TempDir
 $env:TMP = $TempDir
 
-$Py = "E:\Local-AI\.venv\Scripts\python.exe"
+$Py = "E:\Local-AI\runtimes\open-webui\.venv\Scripts\python.exe"
 $StrataPy = "E:\Local-AI\runtimes\strata\control\strata.py"
 $Profile = "E:\Local-AI\runtimes\strata\control\strata-qwen4-35b-a3b-ud-iq4_xs.json"
 
@@ -40,6 +40,7 @@ from pathlib import Path
 p = Path(r'$Profile')
 cfg = json.loads(p.read_text(encoding='utf-8'))
 keep = '$keepGiB'
+cfg['idle_unload_s'] = 120
 for key in ('args', 'args_written'):
     arr = cfg.get(key)
     if not isinstance(arr, list):
@@ -64,5 +65,5 @@ if ($DryRun) {
     exit 0
 }
 
-Write-Host "Starting Strata (Qwen4-35B-A3B UD-IQ4_XS) on http://127.0.0.1:8190 (TEMP=$TempDir) ..." -ForegroundColor Cyan
+Write-Host "Starting Strata (Qwen4-35B-A3B UD-IQ4_XS) on http://127.0.0.1:8190 ..." -ForegroundColor Cyan
 & $Py $StrataPy serve --profile $Profile --host 127.0.0.1 --port 8190 --offline

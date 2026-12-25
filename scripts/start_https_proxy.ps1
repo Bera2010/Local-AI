@@ -13,5 +13,10 @@ if (-not (Test-Path $Cert) -or -not (Test-Path $Key)) {
     throw "Missing TLS cert/key in E:\Local-AI\data\certs. Run scripts\generate_local_cert.ps1 first."
 }
 
-Write-Host "Starting Caddy HTTPS proxy at https://192.168.1.192:8443 -> http://127.0.0.1:8000 ..." -ForegroundColor Cyan
+$CaddyData = "E:\Local-AI\data\caddy"
+New-Item -ItemType Directory -Force -Path $CaddyData | Out-Null
+$env:XDG_DATA_HOME = $CaddyData
+$env:XDG_CONFIG_HOME = $CaddyData
+
+Write-Host "Starting Caddy HTTPS proxy at https://192.168.1.192:8443 -> http://127.0.0.1:3000 (Open WebUI) ..." -ForegroundColor Cyan
 & $CaddyExe run --config $Caddyfile --adapter caddyfile

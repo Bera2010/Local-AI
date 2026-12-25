@@ -1,5 +1,5 @@
-# Local AI Studio HTTPS reverse proxy (LAN only: https://192.168.1.192:8443)
-# Exposes ONLY FastAPI on 127.0.0.1:8000 — never ComfyUI (8188) or Strata (8190).
+# Open WebUI HTTPS reverse proxy (LAN: https://192.168.1.192:8443)
+# Exposes ONLY Open WebUI on 127.0.0.1:3000 — never ComfyUI (8188) or Strata (8190).
 {
     auto_https off
     admin off
@@ -7,10 +7,10 @@
 
 https://192.168.1.192:8443 {
     tls E:/Local-AI/data/certs/studio.crt E:/Local-AI/data/certs/studio.key
-    reverse_proxy 127.0.0.1:8000
+    reverse_proxy 127.0.0.1:3000
 }
 
 https://localhost:8443 {
     tls E:/Local-AI/data/certs/studio.crt E:/Local-AI/data/certs/studio.key
-    reverse_proxy 127.0.0.1:8000
+    reverse_proxy 127.0.0.1:3000
 }
